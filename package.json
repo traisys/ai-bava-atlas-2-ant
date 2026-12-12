@@ -1,6 +1,6 @@
 {
-  "name": "web-grabber",
-  "version": "0.2.0",
+  "name": "bava-atlas",
+  "version": "0.1.0",
   "private": true,
   "workspaces": [
     "frontend",
