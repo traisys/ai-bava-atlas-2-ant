@@ -88,7 +88,7 @@ export default function JobsCzModule(): JSX.Element {
     categoryIds: [],
     location: defaultJobsCzCategoryLocation,
     radius: "0",
-    mode: "limited",
+    mode: "all",
     maxPages: "3",
   });
   const [keyword, setKeyword] = useState(defaultKeyword);
@@ -914,6 +914,23 @@ export default function JobsCzModule(): JSX.Element {
             </tbody>
           </table>
         </div>
+
+        {items.length > 0 ? (
+          <div className="table-footer-pagination">
+            <JobsResultsPagination
+              page={page}
+              pageCount={pageCount}
+              rowsPerPage={rowsPerPage}
+              startIndex={startIndex}
+              total={items.length}
+              onPageChange={setResultsPage}
+              onRowsPerPageChange={(rows) => {
+                setRowsPerPage(rows);
+                setResultsPage(1);
+              }}
+            />
+          </div>
+        ) : null}
       </section>
 
       <section className="glass-card results">

@@ -1040,6 +1040,12 @@ button:active:enabled {
   min-width: 0;
 }
 
+.table-footer-pagination {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 4px;
+}
+
 .results-table-shell {
   overflow-x: auto;
   border: 1px solid var(--color-panel-border);
