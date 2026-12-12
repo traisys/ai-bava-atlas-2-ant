@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react";
 
 import type { LinkTriageDecisionDto } from "../../api/coreApi";
+import CopyButton from "../../components/CopyButton";
 import {
   downloadHfDatasetFile,
   fetchHfDatasetDetail,
@@ -422,9 +423,15 @@ export default function HuggingFaceModule({
                     </table>
                   </div>
                 ) : (
-                  <pre className="markdown-preview">
-                    {detail.readme || "No README.md found for this dataset."}
-                  </pre>
+                  <div className="readme-pane">
+                    <div className="result-tabs-row">
+                      <span className="hint">Dataset Card (README.md)</span>
+                      <CopyButton text={detail.readme} label="Copy README" />
+                    </div>
+                    <pre className="markdown-preview">
+                      {detail.readme || "No README.md found for this dataset."}
+                    </pre>
+                  </div>
                 )}
               </>
             )}

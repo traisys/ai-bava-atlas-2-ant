@@ -7,6 +7,7 @@ import {
   type DocumentDetailDto,
   type DocumentListItemDto,
 } from "../../api/coreApi";
+import CopyButton from "../../components/CopyButton";
 
 interface DocumentViewerPanelProps {
   initialDocumentId?: string | null;
@@ -23,7 +24,7 @@ export default function DocumentViewerPanel({
   );
   const [detail, setDetail] = useState<DocumentDetailDto | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
-  const [selectedSectionId, setSelectedSectionId] = useState<string>("full");
+  const [selectedSectionId, setSelectedSectionId] = useState<string>("clean");
   const [error, setError] = useState("");
 
   const loadList = useCallback(async (searchQuery: string) => {
@@ -62,7 +63,7 @@ export default function DocumentViewerPanel({
 
     let cancelled = false;
     setLoadingDetail(true);
-    setSelectedSectionId("full");
+    setSelectedSectionId("clean");
 
     void fetchDocumentDetail(selectedId)
       .then((data) => {
@@ -94,10 +95,12 @@ export default function DocumentViewerPanel({
   };
 
   const displayedText =
-    selectedSectionId === "full"
-      ? detail?.markdown ?? ""
-      : detail?.sections.find((s) => s.sectionId === selectedSectionId)
-          ?.content ?? "";
+    selectedSectionId === "clean"
+      ? (detail?.cleanText ?? detail?.markdown ?? "")
+      : selectedSectionId === "full"
+        ? (detail?.markdown ?? "")
+        : (detail?.sections.find((s) => s.sectionId === selectedSectionId)
+            ?.content ?? "");
 
   return (
     <div className="module-stack">
@@ -227,25 +230,35 @@ export default function DocumentViewerPanel({
 
                 <div className="split-pane">
                   <div className="split-pane-header">
-                    <strong>Extracted Markdown</strong>
-                    <select
-                      value={selectedSectionId}
-                      onChange={(event) =>
-                        setSelectedSectionId(event.target.value)
-                      }
-                      aria-label="Document section"
-                    >
-                      <option value="full">Full Document</option>
-                      {detail.sections.map((sec) => (
-                        <option key={sec.sectionId} value={sec.sectionId}>
-                          {sec.title} (~{sec.estimatedTokens} tok)
-                        </option>
-                      ))}
-                    </select>
+                    <strong>Extracted Text</strong>
+                    <div className="card-actions">
+                      <select
+                        value={selectedSectionId}
+                        onChange={(event) =>
+                          setSelectedSectionId(event.target.value)
+                        }
+                        aria-label="Document view mode"
+                      >
+                        <option value="clean">Clean Text</option>
+                        <option value="full">Full Markdown</option>
+                        {detail.sections.map((sec) => (
+                          <option key={sec.sectionId} value={sec.sectionId}>
+                            {sec.title} (~{sec.estimatedTokens} tok)
+                          </option>
+                        ))}
+                      </select>
+                      <CopyButton text={displayedText} label="Copy" />
+                    </div>
                   </div>
-                  <pre className="markdown-preview split-markdown">
-                    {displayedText}
-                  </pre>
+                  {selectedSectionId === "clean" ? (
+                    <div className="clean-text-preview split-markdown">
+                      {displayedText}
+                    </div>
+                  ) : (
+                    <pre className="markdown-preview split-markdown">
+                      {displayedText}
+                    </pre>
+                  )}
                 </div>
               </div>
             </>

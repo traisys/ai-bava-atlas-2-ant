@@ -1,6 +1,7 @@
 import type { Page } from "playwright";
 
 import type { Job } from "../../../shared/types/Job";
+import { cleanPlainText } from "../processing";
 import { randomDelay } from "../utils";
 import { BrowserService } from "./BrowserService";
 import type {
@@ -127,7 +128,7 @@ export class JobDetailExtractionService {
         };
       }
 
-      const detailText = this.normalizeDetailText(pageText).slice(
+      const detailText = cleanPlainText(this.normalizeDetailText(pageText)).slice(
         0,
         DETAIL_TEXT_LIMIT,
       );

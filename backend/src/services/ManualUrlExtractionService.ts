@@ -1,5 +1,6 @@
 import type { BrowserContext, Page } from "playwright";
 
+import { cleanPlainText } from "../processing";
 import { randomDelay } from "../utils";
 import type {
   DetailExtractionErrorCode,
@@ -189,7 +190,7 @@ export class ManualUrlExtractionService {
         company: this.resolveCompany(finalSnapshot),
         finalUrl: this.safeGetPageUrl(page, url),
         status: "success",
-        detailText: manualText,
+        detailText: cleanPlainText(manualText),
         error: undefined,
         errorCode: undefined,
       };

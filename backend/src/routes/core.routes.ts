@@ -4,6 +4,7 @@ import type { AcquireMode } from "../acquisition/UniversalAcquisitionService";
 import { appConfig } from "../config/env";
 import { getBavaCore } from "../core/runtime";
 import type { LinkCandidate } from "../gateway/ai/AiConnectorClient";
+import { markdownToCleanText } from "../processing";
 import { SsrfBlockedError } from "../security/ssrfGuard";
 import { getBrowserPoolStats } from "../services/BrowserService";
 import type { DocumentSection } from "../storage/fileStore";
@@ -255,6 +256,7 @@ coreRouter.get("/documents/:id", async (req, res) => {
     document: doc,
     artifact: primaryArtifact,
     verifications,
+    cleanText: markdownToCleanText(markdown),
     markdown,
     sections,
   });

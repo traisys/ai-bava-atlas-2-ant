@@ -6,6 +6,12 @@ import {
   type ExtractedPageLink,
 } from "../extraction/htmlExtractor";
 import { extractPdfDocument } from "../extraction/pdfExtractor";
+import {
+  detectContentKind,
+  markdownToCleanText,
+  type CleaningStats,
+  type ContentKind,
+} from "../processing";
 import { resolveSafePath } from "../security/pathSafety";
 import { safeFetch, validateSafeUrl } from "../security/ssrfGuard";
 import { BrowserService } from "../services/BrowserService";
@@ -28,13 +34,16 @@ export interface AcquireUrlOutput {
   taskId: string;
   document: DocumentRecord;
   artifact: ArtifactRecord;
+  contentKind: ContentKind;
   fetcher: "http" | "browser";
   extractor: string;
   deduplicated: boolean;
   durationMs: number;
+  cleanText: string;
   markdown: string;
   sections: DocumentSection[];
   links: ExtractedPageLink[];
+  cleaningStats: CleaningStats;
 }
 
 function isPdfResponse(url: string, contentType: string, buffer: Buffer): boolean {
@@ -148,6 +157,21 @@ export class UniversalAcquisitionService {
       let sections: DocumentSection[] = [];
       let links: ExtractedPageLink[] = [];
       let extractor = "readability";
+      let cleaningStats: CleaningStats = {
+        rawCharCount: 0,
+        cleanedCharCount: 0,
+        reductionPercent: 0,
+        removedNoiseLines: 0,
+        removedDuplicateLines: 0,
+        rawLinksCount: 0,
+        keptLinksCount: 0,
+        filteredLinksCount: 0,
+        qualityFlag: "ok",
+      };
+      const contentKind = detectContentKind({
+        mimeType: isPdf ? "application/pdf" : contentType,
+        urlOrPath: finalUrl,
+      });
 
       if (isPdf) {
         const absPdfPath = resolveSafePath(
@@ -162,6 +186,7 @@ export class UniversalAcquisitionService {
         markdown = pdfResult.markdown;
         plainText = pdfResult.plainText;
         sections = pdfResult.sections;
+        cleaningStats = pdfResult.cleaningStats;
         extractor = pdfResult.extractor;
       } else {
         const htmlResult = extractHtmlDocument(
@@ -178,6 +203,7 @@ export class UniversalAcquisitionService {
         plainText = htmlResult.plainText;
         sections = htmlResult.sections;
         links = htmlResult.links;
+        cleaningStats = htmlResult.cleaningStats;
         extractor = htmlResult.extractor;
       }
 
@@ -268,13 +294,16 @@ export class UniversalAcquisitionService {
         taskId: task.id,
         document: doc,
         artifact,
+        contentKind,
         fetcher,
         extractor,
         deduplicated: savedRaw.existed,
         durationMs,
+        cleanText: markdownToCleanText(markdown),
         markdown,
         sections,
         links,
+        cleaningStats,
       };
     } catch (error) {
       const message =

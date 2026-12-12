@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 
+import { cleanTextContent, type CleaningStats } from "../processing";
 import type { DocumentSection } from "../storage/fileStore";
 import { splitMarkdownIntoSections } from "./sectionSplitter";
 
@@ -15,6 +16,7 @@ export interface PdfExtractionResult {
   markdown: string;
   plainText: string;
   sections: DocumentSection[];
+  cleaningStats: CleaningStats;
   extractor: string;
 }
 
@@ -61,10 +63,12 @@ export async function extractPdfDocument(
     }
 
     const title = parsed.title?.trim() || fallbackTitle;
-    const markdown = (parsed.markdown ?? "").trim();
-    const finalMarkdown = markdown.startsWith("#")
-      ? markdown
-      : `# ${title}\n\n${markdown}`;
+    const rawMarkdown = (parsed.markdown ?? "").trim();
+    const prefixedMarkdown = rawMarkdown.startsWith("#")
+      ? rawMarkdown
+      : `# ${title}\n\n${rawMarkdown}`;
+    const cleaned = cleanTextContent(prefixedMarkdown, true);
+    const finalMarkdown = cleaned.cleanedText;
 
     const authors = parsed.author
       ? parsed.author
@@ -78,8 +82,19 @@ export async function extractPdfDocument(
       authors,
       pageCount: parsed.pageCount ?? 0,
       markdown: finalMarkdown,
-      plainText: markdown.replace(/^#+\s+/gm, "").trim(),
+      plainText: finalMarkdown.replace(/^#+\s+/gm, "").trim(),
       sections: splitMarkdownIntoSections(finalMarkdown, title),
+      cleaningStats: {
+        rawCharCount: cleaned.rawCharCount,
+        cleanedCharCount: cleaned.cleanedCharCount,
+        reductionPercent: cleaned.reductionPercent,
+        removedNoiseLines: cleaned.removedNoiseLines,
+        removedDuplicateLines: cleaned.removedDuplicateLines,
+        rawLinksCount: 0,
+        keptLinksCount: 0,
+        filteredLinksCount: 0,
+        qualityFlag: cleaned.qualityFlag,
+      },
       extractor: "pymupdf",
     };
   } catch (error) {
@@ -93,6 +108,17 @@ export async function extractPdfDocument(
       markdown: fallbackMd,
       plainText: "",
       sections: splitMarkdownIntoSections(fallbackMd, fallbackTitle),
+      cleaningStats: {
+        rawCharCount: fallbackMd.length,
+        cleanedCharCount: fallbackMd.length,
+        reductionPercent: 0,
+        removedNoiseLines: 0,
+        removedDuplicateLines: 0,
+        rawLinksCount: 0,
+        keptLinksCount: 0,
+        filteredLinksCount: 0,
+        qualityFlag: "low_text",
+      },
       extractor: "pdf-raw-only",
     };
   }

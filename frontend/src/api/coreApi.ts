@@ -45,19 +45,35 @@ export interface ArtifactDto {
 export interface ExtractedLinkDto {
   url: string;
   title: string;
+  kind?: "page" | "pdf" | "archive" | "dataset" | "image" | "video" | "audio";
+}
+
+export interface CleaningStatsDto {
+  rawCharCount: number;
+  cleanedCharCount: number;
+  reductionPercent: number;
+  removedNoiseLines: number;
+  removedDuplicateLines: number;
+  rawLinksCount: number;
+  keptLinksCount: number;
+  filteredLinksCount: number;
+  qualityFlag: "ok" | "low_text" | "suspected_block";
 }
 
 export interface AcquireResponseDto {
   taskId: string;
   document: DocumentDto;
   artifact: ArtifactDto;
+  contentKind?: string;
   fetcher: "http" | "browser";
   extractor: string;
   deduplicated: boolean;
   durationMs: number;
+  cleanText?: string;
   markdown: string;
   sections: DocumentSectionDto[];
   links: ExtractedLinkDto[];
+  cleaningStats?: CleaningStatsDto;
 }
 
 export interface AiProcessResponseDto {
@@ -97,6 +113,7 @@ export interface DocumentDetailDto {
     detailsJson: string;
     checkedAt: string;
   }>;
+  cleanText?: string;
   markdown: string;
   sections: DocumentSectionDto[];
 }

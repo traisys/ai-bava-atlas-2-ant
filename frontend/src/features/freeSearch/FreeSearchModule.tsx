@@ -9,6 +9,7 @@ import {
   type AiProcessResponseDto,
   type LinkTriageDecisionDto,
 } from "../../api/coreApi";
+import CopyButton from "../../components/CopyButton";
 import { downloadTextFile } from "../../utils/downloadTextFile";
 
 interface FreeSearchModuleProps {
@@ -16,7 +17,7 @@ interface FreeSearchModuleProps {
   onDocumentSaved?: () => void;
 }
 
-type ResultViewTab = "markdown" | "sections" | "links";
+type ResultViewTab = "cleanText" | "markdown" | "sections" | "links";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -33,7 +34,7 @@ export default function FreeSearchModule({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<AcquireResponseDto | null>(null);
-  const [resultTab, setResultTab] = useState<ResultViewTab>("markdown");
+  const [resultTab, setResultTab] = useState<ResultViewTab>("cleanText");
 
   const [aiGoal, setAiGoal] = useState("");
   const [processingAi, setProcessingAi] = useState(false);
@@ -61,7 +62,7 @@ export default function FreeSearchModule({
     try {
       const data = await acquireUrl(trimmed, mode);
       setResult(data);
-      setResultTab("markdown");
+      setResultTab("cleanText");
       onDocumentSaved?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to fetch URL.");
@@ -209,6 +210,24 @@ export default function FreeSearchModule({
             <span className="meta-pill">
               {(result.durationMs / 1000).toFixed(2)} s
             </span>
+            {result.cleaningStats && result.cleaningStats.reductionPercent > 0 ? (
+              <span
+                className="meta-pill"
+                title={`Removed ${result.cleaningStats.removedNoiseLines} noise lines, ${result.cleaningStats.removedDuplicateLines} duplicates, ${result.cleaningStats.filteredLinksCount} noisy links`}
+              >
+                Cleaned -{result.cleaningStats.reductionPercent}%
+              </span>
+            ) : null}
+            {result.cleaningStats && result.cleaningStats.filteredLinksCount > 0 ? (
+              <span className="meta-pill">
+                Filtered {result.cleaningStats.filteredLinksCount} noise links
+              </span>
+            ) : null}
+            {result.cleaningStats?.qualityFlag === "suspected_block" ? (
+              <span className="status-chip warning">Suspected block</span>
+            ) : result.cleaningStats?.qualityFlag === "low_text" ? (
+              <span className="status-chip warning">Low text</span>
+            ) : null}
             <span className="meta-pill mono">
               {result.artifact.sha256.slice(0, 12)}…
             </span>
@@ -250,9 +269,20 @@ export default function FreeSearchModule({
             <div className="ai-result-box">
               <div className="card-header">
                 <h3>AI Connector Summary</h3>
-                <span className="status-chip success">
-                  Relevance: {Math.round(aiResult.relevanceScore * 100)}%
-                </span>
+                <div className="card-actions">
+                  <span className="status-chip success">
+                    Relevance: {Math.round(aiResult.relevanceScore * 100)}%
+                  </span>
+                  <CopyButton
+                    text={[
+                      aiResult.summary,
+                      ...(aiResult.keyPoints.length > 0
+                        ? ["", ...aiResult.keyPoints.map((p) => `- ${p}`)]
+                        : []),
+                    ].join("\n")}
+                    label="Copy Summary"
+                  />
+                </div>
               </div>
               <p>{aiResult.summary}</p>
               {aiResult.keyPoints.length > 0 ? (
@@ -279,13 +309,24 @@ export default function FreeSearchModule({
               <button
                 type="button"
                 className={
+                  resultTab === "cleanText"
+                    ? "segment-button active"
+                    : "segment-button"
+                }
+                onClick={() => setResultTab("cleanText")}
+              >
+                Clean Text
+              </button>
+              <button
+                type="button"
+                className={
                   resultTab === "markdown"
                     ? "segment-button active"
                     : "segment-button"
                 }
                 onClick={() => setResultTab("markdown")}
               >
-                Extracted Markdown
+                Markdown
               </button>
               <button
                 type="button"
@@ -310,9 +351,24 @@ export default function FreeSearchModule({
                 Page Links ({result.links.length})
               </button>
             </div>
+
+            {resultTab === "cleanText" || resultTab === "markdown" ? (
+              <CopyButton
+                text={
+                  resultTab === "cleanText"
+                    ? (result.cleanText ?? result.markdown)
+                    : result.markdown
+                }
+                label={resultTab === "cleanText" ? "Copy Text" : "Copy Markdown"}
+              />
+            ) : null}
           </div>
 
-          {resultTab === "markdown" ? (
+          {resultTab === "cleanText" ? (
+            <div className="clean-text-preview">
+              {result.cleanText ?? result.markdown}
+            </div>
+          ) : resultTab === "markdown" ? (
             <pre className="markdown-preview">{result.markdown}</pre>
           ) : resultTab === "sections" ? (
             <div className="sections-list">
@@ -335,6 +391,7 @@ export default function FreeSearchModule({
               <table>
                 <thead>
                   <tr>
+                    <th>Type</th>
                     <th>Title</th>
                     <th>URL</th>
                     <th>AI Triage</th>
@@ -347,6 +404,11 @@ export default function FreeSearchModule({
                       const decision = linkDecisions[link.url];
                       return (
                         <tr key={link.url}>
+                          <td>
+                            <span className="tag-chip">
+                              {link.kind ?? "page"}
+                            </span>
+                          </td>
                           <td className="cell-strong">{link.title}</td>
                           <td className="url-cell">
                             <a
@@ -393,7 +455,7 @@ export default function FreeSearchModule({
                     })
                   ) : (
                     <tr>
-                      <td colSpan={4} className="empty-cell">
+                      <td colSpan={5} className="empty-cell">
                         No outbound HTTP/HTTPS links detected on this page.
                       </td>
                     </tr>

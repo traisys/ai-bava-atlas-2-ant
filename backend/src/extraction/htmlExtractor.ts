@@ -2,13 +2,17 @@ import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 import TurndownService from "turndown";
 
+import {
+  cleanTextContent,
+  filterAndClassifyLinks,
+  type CleanedLinkItem,
+  type CleaningStats,
+  type RawLinkItem,
+} from "../processing";
 import type { DocumentSection } from "../storage/fileStore";
 import { splitMarkdownIntoSections } from "./sectionSplitter";
 
-export interface ExtractedPageLink {
-  url: string;
-  title: string;
-}
+export type ExtractedPageLink = CleanedLinkItem;
 
 export interface HtmlExtractionResult {
   title: string;
@@ -21,10 +25,28 @@ export interface HtmlExtractionResult {
   plainText: string;
   sections: DocumentSection[];
   links: ExtractedPageLink[];
+  cleaningStats: CleaningStats;
   extractor: string;
 }
 
 const DOI_REGEX = /\b(10\.\d{4,9}\/[-._;()/:A-Z0-9]+)\b/i;
+
+const NOISE_DOM_SELECTORS = [
+  "script",
+  "style",
+  "noscript",
+  "iframe",
+  "nav",
+  "footer",
+  "aside",
+  "[role='navigation']",
+  "[role='banner']",
+  "[role='contentinfo']",
+  "[aria-hidden='true']",
+  "[id*='cookie' i]",
+  "[class*='cookie-banner' i]",
+  "[class*='cookie-consent' i]",
+];
 
 function createTurndown(): TurndownService {
   const turndown = new TurndownService({
@@ -90,9 +112,8 @@ function extractAuthors(doc: Document, byline?: string | null): string[] {
   return [];
 }
 
-function extractLinks(doc: Document, baseUrl: string, limit = 100): ExtractedPageLink[] {
-  const seen = new Set<string>();
-  const links: ExtractedPageLink[] = [];
+function collectRawLinks(doc: Document, baseUrl: string, limit = 150): RawLinkItem[] {
+  const links: RawLinkItem[] = [];
 
   for (const anchor of Array.from(doc.querySelectorAll("a[href]"))) {
     const rawHref = anchor.getAttribute("href")?.trim();
@@ -106,20 +127,13 @@ function extractLinks(doc: Document, baseUrl: string, limit = 100): ExtractedPag
         continue;
       }
 
-      resolved.hash = "";
-      const href = resolved.toString();
-      if (seen.has(href)) {
-        continue;
-      }
-      seen.add(href);
-
       const title =
         anchor.textContent?.replace(/\s+/g, " ").trim() ||
         anchor.getAttribute("title")?.trim() ||
         resolved.pathname;
 
       links.push({
-        url: href,
+        url: resolved.toString(),
         title: title.slice(0, 160),
       });
 
@@ -132,6 +146,18 @@ function extractLinks(doc: Document, baseUrl: string, limit = 100): ExtractedPag
   }
 
   return links;
+}
+
+function pruneNoiseDomNodes(doc: Document): void {
+  for (const selector of NOISE_DOM_SELECTORS) {
+    try {
+      for (const node of Array.from(doc.querySelectorAll(selector))) {
+        node.remove();
+      }
+    } catch {
+      // Ignore unsupported CSS4 selectors in linkedom
+    }
+  }
 }
 
 export function extractHtmlDocument(
@@ -164,12 +190,20 @@ export function extractHtmlDocument(
     'meta[name="date"]',
   ]);
 
-  const links = extractLinks(document, pageUrl);
   const rawTitle =
     getMetaContent(document, ['meta[property="og:title"]', 'meta[name="citation_title"]']) ||
     document.querySelector("h1")?.textContent?.replace(/\s+/g, " ").trim() ||
     document.title?.replace(/\s+/g, " ").trim() ||
     pageUrl;
+
+  // Collect links before pruning nav/footer so dataset/article links aren't missed,
+  // then run LinkFilterProcessor to strip noise and tracking parameters
+  const rawLinks = collectRawLinks(document, pageUrl);
+  const filteredLinks = filterAndClassifyLinks(rawLinks);
+
+  const rawBodyTextLen = (document.body?.textContent ?? "").length;
+  const cleanedDom = document.cloneNode(true) as Document;
+  pruneNoiseDomNodes(cleanedDom);
 
   const turndown = createTurndown();
   let markdown = "";
@@ -179,8 +213,8 @@ export function extractHtmlDocument(
   let extractor = "readability";
 
   try {
-    const cloned = document.cloneNode(true) as Document;
-    const reader = new Readability(cloned);
+    const readabilityDoc = cleanedDom.cloneNode(true) as Document;
+    const reader = new Readability(readabilityDoc);
     const article = reader.parse();
 
     const articleText = article?.textContent ?? "";
@@ -197,9 +231,9 @@ export function extractHtmlDocument(
   if (!markdown) {
     extractor = "fallback-dom";
     const root =
-      document.querySelector("main") ??
-      document.querySelector("article") ??
-      document.body;
+      cleanedDom.querySelector("main") ??
+      cleanedDom.querySelector("article") ??
+      cleanedDom.body;
 
     if (root) {
       markdown = turndown.turndown(root.innerHTML).trim();
@@ -207,13 +241,32 @@ export function extractHtmlDocument(
     }
   }
 
-  const finalMarkdown = markdown.startsWith("#")
+  const rawMarkdown = markdown.startsWith("#")
     ? markdown
     : `# ${title}\n\n${markdown}`;
 
+  // Pass through shared deterministic TextContentProcessor
+  const cleaned = cleanTextContent(rawMarkdown, true);
+  const finalMarkdown = cleaned.cleanedText;
+  const cleanedPlainText = plainText
+    ? cleanTextContent(plainText, false).cleanedText
+    : finalMarkdown;
+
   const sections = splitMarkdownIntoSections(finalMarkdown, title);
   const authors = extractAuthors(document, byline);
-  const doi = extractDoi(document, plainText);
+  const doi = extractDoi(document, cleanedPlainText);
+
+  const overallBaseline = Math.max(rawBodyTextLen, cleaned.rawCharCount);
+  const reductionPercent =
+    overallBaseline > 0
+      ? Math.max(
+          0,
+          Math.round(
+            ((overallBaseline - cleaned.cleanedCharCount) / overallBaseline) *
+              100,
+          ),
+        )
+      : 0;
 
   return {
     title,
@@ -223,9 +276,20 @@ export function extractHtmlDocument(
     publishedAt,
     language,
     markdown: finalMarkdown,
-    plainText,
+    plainText: cleanedPlainText,
     sections,
-    links,
+    links: filteredLinks.links,
+    cleaningStats: {
+      rawCharCount: overallBaseline,
+      cleanedCharCount: cleaned.cleanedCharCount,
+      reductionPercent,
+      removedNoiseLines: cleaned.removedNoiseLines,
+      removedDuplicateLines: cleaned.removedDuplicateLines,
+      rawLinksCount: filteredLinks.rawCount,
+      keptLinksCount: filteredLinks.keptCount,
+      filteredLinksCount: filteredLinks.filteredCount,
+      qualityFlag: cleaned.qualityFlag,
+    },
     extractor,
   };
 }
