@@ -92,18 +92,33 @@ function parseJsonFromText<T>(raw: string): T | null {
 }
 
 export class AiConnectorClient {
-  private readonly url: string;
-  private readonly apiKey: string;
-  private readonly timeoutMs: number;
+  private readonly resolveConfig: () => {
+    url: string;
+    apiKey: string;
+    timeoutMs: number;
+  };
 
-  public constructor(config?: Partial<AiConnectorConfig>) {
-    this.url = (config?.url ?? appConfig.aiConnectorUrl).trim();
-    this.apiKey = (config?.apiKey ?? appConfig.aiConnectorApiKey).trim();
-    this.timeoutMs = config?.timeoutMs ?? appConfig.aiConnectorTimeoutMs;
+  public constructor(
+    config?:
+      | Partial<AiConnectorConfig>
+      | (() => { url: string; apiKey: string; timeoutMs: number }),
+  ) {
+    if (typeof config === "function") {
+      this.resolveConfig = config;
+    } else {
+      const staticUrl = (config?.url ?? appConfig.aiConnectorUrl).trim();
+      const staticKey = (config?.apiKey ?? appConfig.aiConnectorApiKey).trim();
+      const staticTimeout = config?.timeoutMs ?? appConfig.aiConnectorTimeoutMs;
+      this.resolveConfig = () => ({
+        url: staticUrl,
+        apiKey: staticKey,
+        timeoutMs: staticTimeout,
+      });
+    }
   }
 
   public isConfigured(): boolean {
-    return this.url.length > 0;
+    return this.resolveConfig().url.trim().length > 0;
   }
 
   /**
@@ -114,29 +129,30 @@ export class AiConnectorClient {
     messages: AiChatMessage[],
     options: { taskHint?: string; temperature?: number } = {},
   ): Promise<string> {
-    if (!this.isConfigured()) {
+    const cfg = this.resolveConfig();
+    if (!cfg.url.trim()) {
       throw new Error(
-        "AI Connector is not configured. Set AI_CONNECTOR_URL in .env.",
+        "AI Connector is not configured. Open Settings (⚙) to set your connector URL.",
       );
     }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), cfg.timeoutMs);
 
     try {
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
       };
 
-      if (this.apiKey) {
-        headers.Authorization = `Bearer ${this.apiKey}`;
+      if (cfg.apiKey.trim()) {
+        headers.Authorization = `Bearer ${cfg.apiKey.trim()}`;
       }
 
       if (options.taskHint) {
         headers["X-Bava-Task"] = options.taskHint;
       }
 
-      const response = await fetch(this.url, {
+      const response = await fetch(cfg.url.trim(), {
         method: "POST",
         headers,
         body: JSON.stringify({

@@ -161,16 +161,24 @@ function inferMimeType(filePath: string, contentType: string): string {
 }
 
 export class HuggingFaceService {
+  private readonly getToken: () => string;
+
   public constructor(
     private readonly db: BavaDatabase,
     private readonly fileStore: FileStore,
     private readonly apiClient: ApiGatewayClient = new ApiGatewayClient(),
-    private readonly hfToken: string = appConfig.hfToken,
-  ) {}
+    tokenProvider: string | (() => string) = appConfig.hfToken,
+  ) {
+    this.getToken =
+      typeof tokenProvider === "function"
+        ? tokenProvider
+        : () => tokenProvider;
+  }
 
   private buildHeaders(): Record<string, string> {
-    if (this.hfToken) {
-      return { Authorization: `Bearer ${this.hfToken}` };
+    const token = this.getToken().trim();
+    if (token) {
+      return { Authorization: `Bearer ${token}` };
     }
     return {};
   }

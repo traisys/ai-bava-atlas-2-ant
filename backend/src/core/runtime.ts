@@ -4,10 +4,12 @@ import { ApiGatewayClient } from "../gateway/api/ApiGatewayClient";
 import { HuggingFaceService } from "../gateway/huggingface/HuggingFaceService";
 import { BavaDatabase } from "../storage/database";
 import { FileStore } from "../storage/fileStore";
+import { SettingsStore } from "../storage/settingsStore";
 
 export interface BavaCoreRuntime {
   database: BavaDatabase;
   fileStore: FileStore;
+  settings: SettingsStore;
   aiConnector: AiConnectorClient;
   apiGateway: ApiGatewayClient;
   acquisition: UniversalAcquisitionService;
@@ -21,14 +23,23 @@ export function getBavaCore(): BavaCoreRuntime {
   if (!singleton) {
     const fileStore = new FileStore();
     const database = new BavaDatabase();
-    const aiConnector = new AiConnectorClient();
+    const settings = new SettingsStore();
+    const aiConnector = new AiConnectorClient(() =>
+      settings.getAiConnectorConfig(),
+    );
     const apiGateway = new ApiGatewayClient();
     const acquisition = new UniversalAcquisitionService(database, fileStore);
-    const huggingFace = new HuggingFaceService(database, fileStore, apiGateway);
+    const huggingFace = new HuggingFaceService(
+      database,
+      fileStore,
+      apiGateway,
+      () => settings.getHuggingFaceToken(),
+    );
 
     singleton = {
       database,
       fileStore,
+      settings,
       aiConnector,
       apiGateway,
       acquisition,

@@ -11,6 +11,7 @@ import FreeSearchModule from "./features/freeSearch/FreeSearchModule";
 import HuggingFaceModule from "./features/huggingface/HuggingFaceModule";
 import OtherJobPortals from "./features/jobPortals/OtherJobPortals";
 import JobsCzModule from "./features/jobscz/JobsCzModule";
+import SettingsModal from "./features/settings/SettingsModal";
 import SrealitySearchTab from "./features/sreality/SrealitySearchTab";
 import DocumentViewerPanel from "./features/viewer/DocumentViewerPanel";
 
@@ -141,6 +142,7 @@ function App(): JSX.Element {
   const [activeModule, setActiveModule] = useState<ModuleId>("freeSearch");
   const [viewerDocumentId, setViewerDocumentId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [health, setHealth] = useState<BackendHealthStatus>({
     online: false,
     checkedAt: new Date(),
@@ -235,6 +237,18 @@ function App(): JSX.Element {
         </nav>
 
         <div className="sidebar-footer">
+          <button
+            type="button"
+            className="settings-trigger"
+            onClick={() => {
+              setSettingsOpen(true);
+              setSidebarOpen(false);
+            }}
+          >
+            <span aria-hidden="true">⚙</span>
+            <span>Settings &amp; APIs</span>
+          </button>
+
           <div className="health-card">
             <div className="health-row">
               <span
@@ -340,6 +354,12 @@ function App(): JSX.Element {
           ) : null}
         </main>
       </div>
+
+      <SettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        onSettingsChanged={() => void refreshHealth()}
+      />
     </div>
   );
 }

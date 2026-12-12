@@ -9,6 +9,7 @@ import huggingFaceRouter from "./routes/huggingface.routes";
 import jobDetailExtractionRouter from "./routes/jobDetailExtraction.routes";
 import manualUrlExtractionRouter from "./routes/manualUrlExtraction.routes";
 import searchHistoryRouter from "./routes/searchHistory.routes";
+import settingsRouter from "./routes/settings.routes";
 import srealityRouter from "./routes/sreality.routes";
 import { createAuthMiddleware } from "./security/authMiddleware";
 
@@ -22,7 +23,7 @@ app.use((req, res, next) => {
       : appConfig.corsOrigins[0] ?? "http://localhost:5173";
 
   res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
-  res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization");
 
   if (req.method === "OPTIONS") {
@@ -40,6 +41,7 @@ app.use("/api/health", healthRouter);
 app.use("/api/core", coreRouter);
 app.use("/api/artifacts", artifactsRouter);
 app.use("/api/huggingface", huggingFaceRouter);
+app.use("/api/settings", settingsRouter);
 app.use("/api/collect", collectorRouter);
 app.use("/api/extract-details", jobDetailExtractionRouter);
 app.use("/api/extract-manual-urls", manualUrlExtractionRouter);

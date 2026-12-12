@@ -232,8 +232,32 @@ body {
 }
 
 .sidebar-footer {
+  display: grid;
+  gap: 8px;
   padding-top: 12px;
   border-top: 1px solid var(--color-divider);
+}
+
+button.settings-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 11px;
+  border: 1px solid var(--color-panel-border);
+  border-radius: var(--radius);
+  background-color: rgba(255, 255, 255, 0.78);
+  color: var(--color-on-secondary);
+  font-weight: 600;
+}
+
+button.settings-trigger:hover:enabled {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent-tint-soft);
+  color: var(--color-text);
+  filter: none;
 }
 
 .health-card {
@@ -1415,6 +1439,113 @@ button.viewer-doc-item.active {
 .split-markdown {
   height: 540px;
   max-height: 540px;
+}
+
+/* ===========================
+   Settings Modal
+   =========================== */
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background-color: rgba(23, 32, 51, 0.42);
+  backdrop-filter: blur(4px);
+}
+
+.modal-window {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  max-width: 720px;
+  max-height: 88vh;
+  overflow-y: auto;
+  padding: 20px 22px;
+  border: 1px solid var(--color-panel-border);
+  border-radius: var(--radius-lg);
+  background-color: var(--color-surface-strong);
+  box-shadow: 0 24px 60px rgba(23, 32, 51, 0.24);
+}
+
+.modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.modal-header h2 {
+  margin: 0;
+  font-size: 19px;
+}
+
+.modal-body {
+  display: grid;
+  gap: 14px;
+}
+
+.settings-section {
+  display: grid;
+  gap: 12px;
+}
+
+.settings-subcard {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-panel-border);
+  border-radius: var(--radius);
+  background-color: rgba(255, 255, 255, 0.72);
+}
+
+.settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.settings-grow {
+  flex: 1 1 200px;
+}
+
+.settings-short {
+  flex: 0 1 150px;
+}
+
+.api-conn-list {
+  display: grid;
+  gap: 8px;
+}
+
+.api-conn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-panel-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface-strong);
+}
+
+.api-conn-info {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.settings-add-api {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-divider);
 }
 
 /* ===========================
