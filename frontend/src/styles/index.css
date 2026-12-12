@@ -499,7 +499,7 @@ body {
   color: var(--color-on-secondary);
 }
 
-:is(button, select, input:not([type="checkbox"], [type="radio"])) {
+:where(button, select, input:not([type="checkbox"], [type="radio"])) {
   min-width: 0;
   height: var(--control-height);
   padding: 0 var(--control-padding-inline);
@@ -1148,6 +1148,14 @@ a:hover {
   flex: 0 1 210px;
 }
 
+.hf-select-field {
+  flex: 0 1 170px;
+}
+
+.hf-limit-field {
+  flex: 0 1 90px;
+}
+
 .compact-card {
   gap: 11px;
   padding: 14px 16px;
@@ -1295,7 +1303,7 @@ a:hover {
 
 .viewer-layout {
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-columns: 320px minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -1306,43 +1314,47 @@ a:hover {
 }
 
 .viewer-doc-list {
-  display: grid;
-  gap: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.viewer-doc-item {
-  display: grid;
-  gap: 3px;
+button.viewer-doc-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 6px;
   width: 100%;
   height: auto;
-  padding: 9px 11px;
+  min-height: 54px;
+  padding: 10px 12px;
   border: 1px solid var(--color-panel-border);
   border-radius: var(--radius-sm);
-  background-color: rgba(255, 255, 255, 0.72);
+  background-color: rgba(255, 255, 255, 0.78);
   color: var(--color-text);
   text-align: left;
-  justify-items: start;
+  white-space: normal;
 }
 
-.viewer-doc-item:hover:enabled {
+button.viewer-doc-item:hover:enabled {
   border-color: var(--color-accent);
   background-color: var(--color-accent-tint-soft);
   filter: none;
 }
 
-.viewer-doc-item.active {
+button.viewer-doc-item.active {
   border-color: var(--color-accent);
   background-color: var(--color-accent-tint);
 }
 
 .viewer-doc-title {
+  display: block;
   font-weight: 600;
   font-size: 13px;
-  line-height: 1.3;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .viewer-doc-meta {

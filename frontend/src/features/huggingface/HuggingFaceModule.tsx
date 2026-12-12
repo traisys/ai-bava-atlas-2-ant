@@ -1,0 +1,436 @@
+import { FormEvent, useState } from "react";
+
+import type { LinkTriageDecisionDto } from "../../api/coreApi";
+import {
+  downloadHfDatasetFile,
+  fetchHfDatasetDetail,
+  searchHfDatasets,
+  triageHfDatasets,
+  type HfDatasetDetailDto,
+  type HfDatasetSummaryDto,
+  type HfDownloadResultDto,
+  type HfSortField,
+} from "./huggingfaceApi";
+
+interface HuggingFaceModuleProps {
+  onOpenInViewer: (documentId: string) => void;
+  onDocumentSaved?: () => void;
+}
+
+type DetailTab = "files" | "readme";
+
+function formatSize(bytes: number): string {
+  if (!bytes || bytes <= 0) return "—";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function formatCompactNumber(value: number): string {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
+  return String(value);
+}
+
+export default function HuggingFaceModule({
+  onOpenInViewer,
+  onDocumentSaved,
+}: HuggingFaceModuleProps): JSX.Element {
+  const [query, setQuery] = useState("diabetes");
+  const [sort, setSort] = useState<HfSortField>("downloads");
+  const [limit, setLimit] = useState(20);
+  const [searching, setSearching] = useState(false);
+  const [error, setError] = useState("");
+  const [datasets, setDatasets] = useState<HfDatasetSummaryDto[]>([]);
+
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<HfDatasetDetailDto | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [detailTab, setDetailTab] = useState<DetailTab>("files");
+
+  const [aiGoal, setAiGoal] = useState("");
+  const [triaging, setTriaging] = useState(false);
+  const [triageError, setTriageError] = useState("");
+  const [decisions, setDecisions] = useState<
+    Record<string, LinkTriageDecisionDto>
+  >({});
+
+  const [downloadingPath, setDownloadingPath] = useState<string | null>(null);
+  const [downloadedByKey, setDownloadedByKey] = useState<
+    Record<string, HfDownloadResultDto>
+  >({});
+  const [downloadError, setDownloadError] = useState("");
+
+  const handleSearch = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSearching(true);
+    setError("");
+    setTriageError("");
+    setDecisions({});
+
+    try {
+      const items = await searchHfDatasets({ query, sort, limit });
+      setDatasets(items);
+      if (items.length > 0) {
+        void handleSelectDataset(items[0].id);
+      } else {
+        setSelectedId(null);
+        setDetail(null);
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Hugging Face search failed.",
+      );
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleSelectDataset = async (repoId: string) => {
+    setSelectedId(repoId);
+    setLoadingDetail(true);
+    setDownloadError("");
+    setDetailTab("files");
+
+    try {
+      const info = await fetchHfDatasetDetail(repoId);
+      setDetail(info);
+    } catch (err) {
+      setDetail(null);
+      setDownloadError(
+        err instanceof Error ? err.message : "Failed to load dataset files.",
+      );
+    } finally {
+      setLoadingDetail(false);
+    }
+  };
+
+  const handleTriage = async () => {
+    if (datasets.length === 0) return;
+    setTriaging(true);
+    setTriageError("");
+
+    try {
+      const result = await triageHfDatasets(
+        aiGoal.trim() ||
+          `Select the best datasets for model training related to: ${query || "research"}.`,
+        datasets,
+      );
+      const map: Record<string, LinkTriageDecisionDto> = {};
+      for (const item of result) {
+        map[item.url] = item;
+      }
+      setDecisions(map);
+    } catch (err) {
+      setTriageError(
+        err instanceof Error ? err.message : "AI triage request failed.",
+      );
+    } finally {
+      setTriaging(false);
+    }
+  };
+
+  const handleDownloadFile = async (repoId: string, filePath: string) => {
+    const key = `${repoId}::${filePath}`;
+    setDownloadingPath(key);
+    setDownloadError("");
+
+    try {
+      const saved = await downloadHfDatasetFile(repoId, filePath);
+      setDownloadedByKey((prev) => ({ ...prev, [key]: saved }));
+      onDocumentSaved?.();
+    } catch (err) {
+      setDownloadError(
+        err instanceof Error ? err.message : "Failed to download file.",
+      );
+    } finally {
+      setDownloadingPath(null);
+    }
+  };
+
+  return (
+    <div className="module-stack">
+      <form className="glass-card compact-card" onSubmit={handleSearch}>
+        <div className="free-search-bar">
+          <label className="field free-search-input">
+            <span>Search Hugging Face Datasets (Public API — no key required)</span>
+            <input
+              type="text"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="e.g. type 2 diabetes, MedQuAD, PubMedQA, clinical..."
+              disabled={searching}
+            />
+          </label>
+
+          <label className="field hf-select-field">
+            <span>Sort by</span>
+            <select
+              value={sort}
+              onChange={(event) => setSort(event.target.value as HfSortField)}
+              disabled={searching}
+            >
+              <option value="downloads">Most downloaded</option>
+              <option value="likes">Most liked</option>
+              <option value="lastModified">Recently updated</option>
+            </select>
+          </label>
+
+          <label className="field hf-limit-field">
+            <span>Limit</span>
+            <select
+              value={limit}
+              onChange={(event) => setLimit(Number(event.target.value))}
+              disabled={searching}
+            >
+              <option value={10}>10</option>
+              <option value={20}>20</option>
+              <option value={30}>30</option>
+            </select>
+          </label>
+
+          <button type="submit" disabled={searching}>
+            {searching ? "Searching..." : "Search Datasets"}
+          </button>
+        </div>
+
+        {datasets.length > 0 ? (
+          <div className="ai-compact-bar">
+            <input
+              type="text"
+              className="ai-goal-inline"
+              aria-label="AI triage goal for Hugging Face datasets"
+              value={aiGoal}
+              onChange={(event) => setAiGoal(event.target.value)}
+              placeholder="AI triage goal (optional): e.g. clean medical QA or tabular lab records for T2D training..."
+              disabled={triaging}
+            />
+            <button
+              type="button"
+              className="secondary compact-btn"
+              onClick={() => void handleTriage()}
+              disabled={triaging}
+            >
+              {triaging ? "Triaging..." : "Filter Results with AI"}
+            </button>
+          </div>
+        ) : null}
+
+        {error ? <p className="message error">{error}</p> : null}
+        {triageError ? <p className="message warning">{triageError}</p> : null}
+      </form>
+
+      {datasets.length > 0 ? (
+        <div className="viewer-layout">
+          <aside className="glass-card compact-card viewer-list-card">
+            <div className="card-header">
+              <h2>Datasets ({datasets.length})</h2>
+            </div>
+
+            <div className="viewer-doc-list">
+              {datasets.map((item) => {
+                const decision = decisions[item.url];
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={
+                      selectedId === item.id
+                        ? "viewer-doc-item active"
+                        : "viewer-doc-item"
+                    }
+                    onClick={() => void handleSelectDataset(item.id)}
+                  >
+                    <span className="viewer-doc-title">{item.id}</span>
+                    <div className="meta-pill-strip">
+                      <span className="meta-pill">
+                        ↓ {formatCompactNumber(item.downloads)}
+                      </span>
+                      <span className="meta-pill">♥ {item.likes}</span>
+                      {item.license ? (
+                        <span className="meta-pill">{item.license}</span>
+                      ) : null}
+                      {item.gated ? (
+                        <span className="status-chip warning">Gated</span>
+                      ) : null}
+                      {decision ? (
+                        <span
+                          className={
+                            decision.keep
+                              ? "status-chip success"
+                              : "status-chip muted"
+                          }
+                          title={decision.reason}
+                        >
+                          {decision.keep
+                            ? `Keep ${Math.round(decision.score * 100)}%`
+                            : "Skip"}
+                        </span>
+                      ) : null}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </aside>
+
+          <section className="glass-card compact-card">
+            {loadingDetail ? (
+              <p className="hint">Loading dataset files &amp; card...</p>
+            ) : !detail ? (
+              <p className="hint">
+                Select a dataset on the left to inspect its files and README.
+              </p>
+            ) : (
+              <>
+                <div className="result-compact-header">
+                  <div className="result-compact-title">
+                    <h2>{detail.id}</h2>
+                    <a
+                      className="hint"
+                      href={detail.url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open on Hugging Face ↗
+                    </a>
+                  </div>
+                  <div className="segmented-control" role="group">
+                    <button
+                      type="button"
+                      className={
+                        detailTab === "files"
+                          ? "segment-button active"
+                          : "segment-button"
+                      }
+                      onClick={() => setDetailTab("files")}
+                    >
+                      Files ({detail.files.length})
+                    </button>
+                    <button
+                      type="button"
+                      className={
+                        detailTab === "readme"
+                          ? "segment-button active"
+                          : "segment-button"
+                      }
+                      onClick={() => setDetailTab("readme")}
+                    >
+                      README Card
+                    </button>
+                  </div>
+                </div>
+
+                <div className="meta-pill-strip">
+                  <span className="meta-pill">
+                    License: <strong>{detail.license ?? "unspecified"}</strong>
+                  </span>
+                  <span className="meta-pill">
+                    ↓ {formatCompactNumber(detail.downloads)} downloads
+                  </span>
+                  {detail.sha ? (
+                    <span className="meta-pill mono">
+                      rev: {detail.sha.slice(0, 10)}
+                    </span>
+                  ) : null}
+                  {detail.gated ? (
+                    <span className="status-chip warning">
+                      Gated (requires HF_TOKEN)
+                    </span>
+                  ) : null}
+                </div>
+
+                {downloadError ? (
+                  <p className="message error">{downloadError}</p>
+                ) : null}
+
+                {detailTab === "files" ? (
+                  <div className="results-table-shell">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>File Path</th>
+                          <th>Size</th>
+                          <th>Status / Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {detail.files.length > 0 ? (
+                          detail.files.map((file) => {
+                            const key = `${detail.id}::${file.path}`;
+                            const saved = downloadedByKey[key];
+                            const isDownloading = downloadingPath === key;
+
+                            return (
+                              <tr key={file.path}>
+                                <td className="cell-strong">{file.path}</td>
+                                <td>{formatSize(file.size)}</td>
+                                <td>
+                                  {saved ? (
+                                    <div className="card-actions">
+                                      <span
+                                        className="status-chip success"
+                                        title={`SHA-256: ${saved.artifact.sha256}`}
+                                      >
+                                        Saved
+                                      </span>
+                                      <button
+                                        type="button"
+                                        className="secondary compact-btn"
+                                        onClick={() =>
+                                          onOpenInViewer(saved.document.id)
+                                        }
+                                      >
+                                        View →
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className="compact-btn"
+                                      disabled={
+                                        isDownloading ||
+                                        downloadingPath !== null
+                                      }
+                                      onClick={() =>
+                                        void handleDownloadFile(
+                                          detail.id,
+                                          file.path,
+                                        )
+                                      }
+                                    >
+                                      {isDownloading
+                                        ? "Downloading..."
+                                        : "Download"}
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        ) : (
+                          <tr>
+                            <td colSpan={3} className="empty-cell">
+                              No files listed in this repository.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <pre className="markdown-preview">
+                    {detail.readme || "No README.md found for this dataset."}
+                  </pre>
+                )}
+              </>
+            )}
+          </section>
+        </div>
+      ) : null}
+    </div>
+  );
+}

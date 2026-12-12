@@ -8,6 +8,7 @@ import {
 import ModulePlaceholder from "./components/ModulePlaceholder";
 import TasksLogsPanel from "./features/core/TasksLogsPanel";
 import FreeSearchModule from "./features/freeSearch/FreeSearchModule";
+import HuggingFaceModule from "./features/huggingface/HuggingFaceModule";
 import OtherJobPortals from "./features/jobPortals/OtherJobPortals";
 import JobsCzModule from "./features/jobscz/JobsCzModule";
 import SrealitySearchTab from "./features/sreality/SrealitySearchTab";
@@ -79,9 +80,9 @@ const NAV_ITEMS: NavItem[] = [
     id: "huggingface",
     label: "Hugging Face",
     description:
-      "Dataset & model card discovery, AI-connector triage, license tracking, and versioned downloads.",
-    badge: "Stage 6",
-    badgeTone: "planned",
+      "Public Hugging Face API — search datasets, filter with your AI Connector, inspect files & licenses, and download selectively.",
+    badge: "Live",
+    badgeTone: "live",
     group: "upcoming",
   },
   {
@@ -320,15 +321,9 @@ function App(): JSX.Element {
           ) : null}
 
           {activeModule === "huggingface" ? (
-            <ModulePlaceholder
-              title="Hugging Face Datasets & Model Cards"
-              stage="Planned · Stage 6"
-              summary="Specialized module for discovering, filtering, and archiving training datasets."
-              highlights={[
-                "Search Hugging Face datasets and model repositories with metadata, size, and license inspection.",
-                "Pre-download triage via your external AI-connector to decide which files fit your dataset.",
-                "Versioned downloads with SHA-256 checksums, immutable raw storage, and provenance tracking.",
-              ]}
+            <HuggingFaceModule
+              onOpenInViewer={handleOpenInViewer}
+              onDocumentSaved={() => void refreshHealth()}
             />
           ) : null}
 

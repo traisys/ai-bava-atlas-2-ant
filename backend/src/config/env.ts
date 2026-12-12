@@ -12,6 +12,8 @@ export interface AppConfig {
   aiConnectorUrl: string;
   aiConnectorApiKey: string;
   aiConnectorTimeoutMs: number;
+  hfToken: string;
+  maxDatasetDownloadBytes: number;
 }
 
 function findProjectRoot(): string {
@@ -109,6 +111,11 @@ export function loadConfig(): AppConfig {
     aiConnectorTimeoutMs: parsePositiveInt(
       process.env.AI_CONNECTOR_TIMEOUT_MS,
       45_000,
+    ),
+    hfToken: (process.env.HF_TOKEN ?? "").trim(),
+    maxDatasetDownloadBytes: parsePositiveInt(
+      process.env.MAX_DATASET_DOWNLOAD_BYTES,
+      100 * 1024 * 1024,
     ),
   };
 }
