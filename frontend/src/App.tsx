@@ -6,19 +6,22 @@ import {
   type BackendHealthStatus,
 } from "./api/config";
 import ModulePlaceholder from "./components/ModulePlaceholder";
+import TasksLogsPanel from "./features/core/TasksLogsPanel";
+import FreeSearchModule from "./features/freeSearch/FreeSearchModule";
 import OtherJobPortals from "./features/jobPortals/OtherJobPortals";
 import JobsCzModule from "./features/jobscz/JobsCzModule";
 import SrealitySearchTab from "./features/sreality/SrealitySearchTab";
+import DocumentViewerPanel from "./features/viewer/DocumentViewerPanel";
 
 type ModuleId =
+  | "freeSearch"
   | "jobs"
   | "sreality"
   | "portals"
   | "science"
   | "huggingface"
-  | "universal"
-  | "tasks"
-  | "viewer";
+  | "viewer"
+  | "tasks";
 
 interface NavItem {
   id: ModuleId;
@@ -26,10 +29,19 @@ interface NavItem {
   description: string;
   badge?: string;
   badgeTone?: "live" | "planned";
-  group: "active" | "upcoming" | "core";
+  group: "primary" | "collectors" | "upcoming" | "core";
 }
 
 const NAV_ITEMS: NavItem[] = [
+  {
+    id: "freeSearch",
+    label: "Free Search",
+    description:
+      "Universal URL & PDF acquisition — fetch any page safely, extract clean Markdown sections, and process or triage links with your AI Connector.",
+    badge: "Live",
+    badgeTone: "live",
+    group: "primary",
+  },
   {
     id: "jobs",
     label: "Jobs.cz",
@@ -37,7 +49,7 @@ const NAV_ITEMS: NavItem[] = [
       "Primary Czech job market collector — keyword, category, and manual URL extraction with CSV & TXT export.",
     badge: "Live",
     badgeTone: "live",
-    group: "active",
+    group: "collectors",
   },
   {
     id: "sreality",
@@ -46,21 +58,20 @@ const NAV_ITEMS: NavItem[] = [
       "Czech real estate apartment collector with fixed layout filters and structured TXT export.",
     badge: "Live",
     badgeTone: "live",
-    group: "active",
+    group: "collectors",
   },
   {
     id: "portals",
     label: "Other Job Portals",
-    description:
-      "Standby directory for secondary Czech job boards.",
-    group: "active",
+    description: "Standby directory for secondary Czech job boards.",
+    group: "collectors",
   },
   {
     id: "science",
     label: "Science & Medicine",
     description:
       "Europe PMC, PubMed, OpenAlex & Crossref acquisition with DOI/retraction verification (Experiment 001).",
-    badge: "Stage 2",
+    badge: "Stage 4",
     badgeTone: "planned",
     group: "upcoming",
   },
@@ -69,37 +80,33 @@ const NAV_ITEMS: NavItem[] = [
     label: "Hugging Face",
     description:
       "Dataset & model card discovery, AI-connector triage, license tracking, and versioned downloads.",
-    badge: "Stage 4",
+    badge: "Stage 6",
     badgeTone: "planned",
     group: "upcoming",
-  },
-  {
-    id: "universal",
-    label: "Universal URL / PDF",
-    description:
-      "Two-tier HTTP/Playwright acquisition with Readability & PyMuPDF extraction into structured Markdown.",
-    badge: "Stage 2",
-    badgeTone: "planned",
-    group: "upcoming",
-  },
-  {
-    id: "tasks",
-    label: "Tasks & Logs",
-    description:
-      "Live job queue, guardrails, HITL approval gates, and structured JSON pipeline traces.",
-    group: "core",
   },
   {
     id: "viewer",
     label: "Document Viewer",
     description:
       "Split-view local library: original PDF/HTML via HTTP on the left, extracted Markdown & verification badges on the right.",
+    badge: "Live",
+    badgeTone: "live",
+    group: "core",
+  },
+  {
+    id: "tasks",
+    label: "Tasks & Logs",
+    description:
+      "Core runtime diagnostics, SQLite stats, browser pool limits, and external AI Connector health check.",
+    badge: "Live",
+    badgeTone: "live",
     group: "core",
   },
 ];
 
 const NAV_GROUPS: Array<{ id: NavItem["group"]; title: string }> = [
-  { id: "active", title: "Active Collectors" },
+  { id: "primary", title: "Atlas Search" },
+  { id: "collectors", title: "Specialized Collectors" },
   { id: "upcoming", title: "Intelligence Modules" },
   { id: "core", title: "Core Workspace" },
 ];
@@ -123,17 +130,15 @@ function AtlasLogo(): JSX.Element {
         strokeWidth="1.8"
         opacity="0.88"
       />
-      <path
-        d="M16 9.5L19.2 16L16 22.5L12.8 16L16 9.5Z"
-        fill="#ffffff"
-      />
+      <path d="M16 9.5L19.2 16L16 22.5L12.8 16L16 9.5Z" fill="#ffffff" />
       <circle cx="16" cy="16" r="1.8" fill="currentColor" />
     </svg>
   );
 }
 
 function App(): JSX.Element {
-  const [activeModule, setActiveModule] = useState<ModuleId>("jobs");
+  const [activeModule, setActiveModule] = useState<ModuleId>("freeSearch");
+  const [viewerDocumentId, setViewerDocumentId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [health, setHealth] = useState<BackendHealthStatus>({
     online: false,
@@ -163,6 +168,12 @@ function App(): JSX.Element {
 
   const handleSelectModule = (id: ModuleId) => {
     setActiveModule(id);
+    setSidebarOpen(false);
+  };
+
+  const handleOpenInViewer = (documentId: string) => {
+    setViewerDocumentId(documentId);
+    setActiveModule("viewer");
     setSidebarOpen(false);
   };
 
@@ -201,9 +212,7 @@ function App(): JSX.Element {
                       <button
                         key={item.id}
                         type="button"
-                        className={
-                          isActive ? "nav-item active" : "nav-item"
-                        }
+                        className={isActive ? "nav-item active" : "nav-item"}
                         aria-current={isActive ? "page" : undefined}
                         onClick={() => handleSelectModule(item.id)}
                       >
@@ -248,6 +257,9 @@ function App(): JSX.Element {
             </div>
             <div className="health-url" title={health.apiBaseUrl}>
               {health.apiBaseUrl}
+              {health.online && health.storage
+                ? ` · ${health.storage.documentsCount} docs`
+                : ""}
             </div>
           </div>
         </div>
@@ -283,6 +295,12 @@ function App(): JSX.Element {
         </header>
 
         <main className="workspace-content">
+          {activeModule === "freeSearch" ? (
+            <FreeSearchModule
+              onOpenInViewer={handleOpenInViewer}
+              onDocumentSaved={() => void refreshHealth()}
+            />
+          ) : null}
           {activeModule === "jobs" ? <JobsCzModule /> : null}
           {activeModule === "sreality" ? <SrealitySearchTab /> : null}
           {activeModule === "portals" ? <OtherJobPortals /> : null}
@@ -290,7 +308,7 @@ function App(): JSX.Element {
           {activeModule === "science" ? (
             <ModulePlaceholder
               title="Science & Medicine Acquisition (Experiment 001)"
-              stage="Planned · Stage 2"
+              stage="Next · Stage 4"
               summary="Dedicated acquisition and verification workflow for open-access scientific publications."
               highlights={[
                 "Search Europe PMC, PubMed, and OpenAlex with quota tracking and zero paid-API drift.",
@@ -304,7 +322,7 @@ function App(): JSX.Element {
           {activeModule === "huggingface" ? (
             <ModulePlaceholder
               title="Hugging Face Datasets & Model Cards"
-              stage="Planned · Stage 4"
+              stage="Planned · Stage 6"
               summary="Specialized module for discovering, filtering, and archiving training datasets."
               highlights={[
                 "Search Hugging Face datasets and model repositories with metadata, size, and license inspection.",
@@ -314,48 +332,15 @@ function App(): JSX.Element {
             />
           ) : null}
 
-          {activeModule === "universal" ? (
-            <ModulePlaceholder
-              title="Universal URL & PDF Collector"
-              stage="Planned · Stage 2"
-              summary="General-purpose web and PDF acquisition backed by BavaAtlas Core security and storage."
-              highlights={[
-                "Fast HTTP-first fetching with automatic Playwright fallback for JS-rendered pages.",
-                "Full SSRF protection (private IP blocking, redirect inspection, Playwright route filtering).",
-                "Readability HTML & PyMuPDF extraction into immutable raw files and indexed Markdown sections.",
-              ]}
-              actionLabel="Use Jobs.cz Manual URLs for now"
-              onAction={() => handleSelectModule("jobs")}
-            />
+          {activeModule === "viewer" ? (
+            <DocumentViewerPanel initialDocumentId={viewerDocumentId} />
           ) : null}
 
           {activeModule === "tasks" ? (
-            <ModulePlaceholder
-              title="Tasks, Guardrails & Execution Logs"
-              stage="Core · Stage 1–3"
-              summary={`Connected endpoint: ${health.apiBaseUrl} (${health.online ? "online" : "offline"}).`}
-              highlights={[
-                "Live task queue and SSE progress stream across all active modules.",
-                "Human-in-the-Loop (HITL) approval gates before heavy batch downloads.",
-                "Structured JSON execution traces with timings, cache hits, and error diagnostics.",
-              ]}
-              actionLabel={
-                checkingHealth ? "Checking backend..." : "Check backend health"
-              }
-              onAction={() => void refreshHealth()}
-            />
-          ) : null}
-
-          {activeModule === "viewer" ? (
-            <ModulePlaceholder
-              title="Split-View Document Library"
-              stage="Core · Stage 1–5"
-              summary="Local SQLite FTS5 search and side-by-side verification viewer."
-              highlights={[
-                "Instant full-text search across all collected documents without re-downloading.",
-                "Left pane: immutable original PDF/HTML served over HTTP (/api/artifacts/:id/raw — Electron-ready).",
-                "Right pane: clean extracted Markdown sections, verification badges (L1–L4), and audit history.",
-              ]}
+            <TasksLogsPanel
+              health={health}
+              checkingHealth={checkingHealth}
+              onRefreshHealth={refreshHealth}
             />
           ) : null}
         </main>

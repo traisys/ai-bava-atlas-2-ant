@@ -6,15 +6,20 @@
     "predev": "playwright install chromium --only-shell",
     "dev": "tsx watch src/server.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/jobsCz.test.ts"
+    "test": "tsx --test tests/ssrfGuard.test.ts tests/storage.test.ts tests/aiConnector.test.ts tests/extraction.test.ts",
+    "test:jobs": "tsx --test tests/jobsCz.test.ts"
   },
   "dependencies": {
+    "@mozilla/readability": "^0.6.0",
     "express": "^4.21.1",
-    "playwright": "^1.53.1"
+    "linkedom": "^0.18.15",
+    "playwright": "^1.53.1",
+    "turndown": "^7.2.5"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",
     "@types/node": "^22.8.7",
+    "@types/turndown": "^5.0.6",
     "tsx": "^4.19.1",
     "typescript": "^5.6.3"
   }
