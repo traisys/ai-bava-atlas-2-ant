@@ -1,974 +1,366 @@
-import { FormEvent, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-import { defaultJobsCzCategoryLocation, jobsCzCategories, maxJobsCzPages } from "../../shared/config/jobsCz";
+import {
+  checkBackendHealth,
+  getApiBaseUrl,
+  type BackendHealthStatus,
+} from "./api/config";
+import ModulePlaceholder from "./components/ModulePlaceholder";
 import OtherJobPortals from "./features/jobPortals/OtherJobPortals";
-import CategorySearchFields, { type CategorySearchForm } from "./features/jobscz/CategorySearchFields";
-import JobsCollectionSummary from "./features/jobscz/JobsCollectionSummary";
-import JobsResultsPagination, { defaultRowsPerPage } from "./features/jobscz/JobsResultsPagination";
-import { createJobsCsv } from "./features/jobscz/jobsCsv";
-import { createJobsCsvFileName } from "./features/jobscz/jobsCsvFileName";
+import JobsCzModule from "./features/jobscz/JobsCzModule";
 import SrealitySearchTab from "./features/sreality/SrealitySearchTab";
-import type {
-  CollectMeta,
-  CollectResponse,
-  DetailExtractionItem,
-  DetailExtractionResponse,
-  Job,
-  SearchHistoryResponse,
-} from "./types";
-import { downloadTextFile } from "./utils/downloadTextFile";
 
-const appTabs = [
-  { id: "jobs", label: "Jobs.cz" },
-  { id: "portals", label: "Other Job Portals" },
-  { id: "sreality", label: "Sreality" },
-] as const;
-const jobsModes = [
-  { id: "keyword", label: "Search by keyword" },
-  { id: "category", label: "Search by category" },
-  { id: "manualUrl", label: "Search by URL" },
-] as const;
-type AppTab = (typeof appTabs)[number]["id"];
-type JobsMode = (typeof jobsModes)[number]["id"];
+type ModuleId =
+  | "jobs"
+  | "sreality"
+  | "portals"
+  | "science"
+  | "huggingface"
+  | "universal"
+  | "tasks"
+  | "viewer";
 
-const defaultKeyword = "";
-const defaultLocation = "Praha";
-const defaultRadius = "0";
-const apiBaseUrl = "http://localhost:4000";
-const maxDetailExtractionJobs = 20;
-function createDetailPreview(value: string, maxLength = 300): string {
-  if (value.length <= maxLength) {
-    return value;
-  }
-
-  return `${value.slice(0, maxLength).trimEnd()}...`;
+interface NavItem {
+  id: ModuleId;
+  label: string;
+  description: string;
+  badge?: string;
+  badgeTone?: "live" | "planned";
+  group: "active" | "upcoming" | "core";
 }
 
-function isSupportedManualUrl(value: string): boolean {
-  try {
-    const url = new URL(value);
+const NAV_ITEMS: NavItem[] = [
+  {
+    id: "jobs",
+    label: "Jobs.cz",
+    description:
+      "Primary Czech job market collector — keyword, category, and manual URL extraction with CSV & TXT export.",
+    badge: "Live",
+    badgeTone: "live",
+    group: "active",
+  },
+  {
+    id: "sreality",
+    label: "Sreality",
+    description:
+      "Czech real estate apartment collector with fixed layout filters and structured TXT export.",
+    badge: "Live",
+    badgeTone: "live",
+    group: "active",
+  },
+  {
+    id: "portals",
+    label: "Other Job Portals",
+    description:
+      "Standby directory for secondary Czech job boards.",
+    group: "active",
+  },
+  {
+    id: "science",
+    label: "Science & Medicine",
+    description:
+      "Europe PMC, PubMed, OpenAlex & Crossref acquisition with DOI/retraction verification (Experiment 001).",
+    badge: "Stage 2",
+    badgeTone: "planned",
+    group: "upcoming",
+  },
+  {
+    id: "huggingface",
+    label: "Hugging Face",
+    description:
+      "Dataset & model card discovery, AI-connector triage, license tracking, and versioned downloads.",
+    badge: "Stage 4",
+    badgeTone: "planned",
+    group: "upcoming",
+  },
+  {
+    id: "universal",
+    label: "Universal URL / PDF",
+    description:
+      "Two-tier HTTP/Playwright acquisition with Readability & PyMuPDF extraction into structured Markdown.",
+    badge: "Stage 2",
+    badgeTone: "planned",
+    group: "upcoming",
+  },
+  {
+    id: "tasks",
+    label: "Tasks & Logs",
+    description:
+      "Live job queue, guardrails, HITL approval gates, and structured JSON pipeline traces.",
+    group: "core",
+  },
+  {
+    id: "viewer",
+    label: "Document Viewer",
+    description:
+      "Split-view local library: original PDF/HTML via HTTP on the left, extracted Markdown & verification badges on the right.",
+    group: "core",
+  },
+];
 
-    return url.protocol === "http:" || url.protocol === "https:";
-  } catch {
-    return false;
-  }
+const NAV_GROUPS: Array<{ id: NavItem["group"]; title: string }> = [
+  { id: "active", title: "Active Collectors" },
+  { id: "upcoming", title: "Intelligence Modules" },
+  { id: "core", title: "Core Workspace" },
+];
+
+function AtlasLogo(): JSX.Element {
+  return (
+    <svg
+      className="brand-mark"
+      viewBox="0 0 32 32"
+      width="32"
+      height="32"
+      aria-hidden="true"
+    >
+      <rect width="32" height="32" rx="9" fill="currentColor" />
+      <circle
+        cx="16"
+        cy="16"
+        r="9"
+        fill="none"
+        stroke="#ffffff"
+        strokeWidth="1.8"
+        opacity="0.88"
+      />
+      <path
+        d="M16 9.5L19.2 16L16 22.5L12.8 16L16 9.5Z"
+        fill="#ffffff"
+      />
+      <circle cx="16" cy="16" r="1.8" fill="currentColor" />
+    </svg>
+  );
 }
 
-function formatTimestamp(date: Date): string {
-  const pad = (value: number) => String(value).padStart(2, "0");
-
-  return [
-    date.getFullYear(),
-    pad(date.getMonth() + 1),
-    pad(date.getDate()),
-  ].join("-")
-    .concat(` ${pad(date.getHours())}:${pad(date.getMinutes())}`);
-}
-
-interface ExtractedDetailItem extends DetailExtractionItem {
-  source: string;
-}
-
-type PreparedManualUrlJobs =
-  | {
-      urls: string[];
-      processedUrls: string[];
-    }
-  | {
-      error: string;
-    };
-
-function App() {
-  const [appTab, setAppTab] = useState<AppTab>("jobs");
-  const [jobsMode, setJobsMode] = useState<JobsMode>("keyword");
-  const [categorySearch, setCategorySearch] = useState<CategorySearchForm>({
-    categoryIds: [],
-    location: defaultJobsCzCategoryLocation,
-    radius: "0",
-    mode: "limited",
-    maxPages: "3",
+function App(): JSX.Element {
+  const [activeModule, setActiveModule] = useState<ModuleId>("jobs");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [health, setHealth] = useState<BackendHealthStatus>({
+    online: false,
+    checkedAt: new Date(),
+    apiBaseUrl: getApiBaseUrl(),
   });
-  const [keyword, setKeyword] = useState(defaultKeyword);
-  const [location, setLocation] = useState(defaultLocation);
-  const [radius, setRadius] = useState(defaultRadius);
-  const [manualUrls, setManualUrls] = useState<string[]>([""]);
-  const [items, setItems] = useState<Job[]>([]);
-  const [resultsPage, setResultsPage] = useState(1);
-  const [rowsPerPage, setRowsPerPage] = useState(defaultRowsPerPage);
-  const [source, setSource] = useState("");
-  const [total, setTotal] = useState(0);
-  const [meta, setMeta] = useState<CollectMeta | null>(null);
-  const [csvFileName, setCsvFileName] = useState("");
-  const [searchHistory, setSearchHistory] = useState<string[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [extractingDetails, setExtractingDetails] = useState(false);
-  const [error, setError] = useState("");
-  const [detailsError, setDetailsError] = useState("");
-  const [selectedJobUrls, setSelectedJobUrls] = useState<string[]>([]);
-  const [detailItems, setDetailItems] = useState<ExtractedDetailItem[]>([]);
-  const [lastProcessedUrls, setLastProcessedUrls] = useState<string[]>([]);
+  const [checkingHealth, setCheckingHealth] = useState(false);
 
-  const selectedJobUrlSet = new Set(selectedJobUrls);
-  const selectedJobs = items.filter((item) => selectedJobUrlSet.has(item.url));
-  const selectedCount = selectedJobs.length;
-  const allSelected = items.length > 0 && selectedCount === items.length;
-  const tooManySelected = selectedCount > maxDetailExtractionJobs;
-  const hasDetailItems = detailItems.length > 0;
-  const isPrimaryActionLoading = jobsMode === "manualUrl" ? extractingDetails : loading;
-  const pageCount = Math.max(1, Math.ceil(items.length / rowsPerPage));
-  const page = Math.min(resultsPage, pageCount);
-  const startIndex = (page - 1) * rowsPerPage;
-  const pageItems = items.slice(startIndex, startIndex + rowsPerPage);
-
-  useEffect(() => {
-    void loadSearchHistory();
+  const refreshHealth = useCallback(async () => {
+    setCheckingHealth(true);
+    const status = await checkBackendHealth();
+    setHealth(status);
+    setCheckingHealth(false);
   }, []);
 
-  const loadSearchHistory = async () => {
-    try {
-      const response = await fetch(`${apiBaseUrl}/api/search-history`);
+  useEffect(() => {
+    void refreshHealth();
+    const timer = window.setInterval(() => {
+      void refreshHealth();
+    }, 30_000);
 
-      if (!response.ok) {
-        return;
-      }
+    return () => window.clearInterval(timer);
+  }, [refreshHealth]);
 
-      const data = (await response.json()) as SearchHistoryResponse;
-      setSearchHistory(data.items);
-    } catch {
-      // Keep autocomplete optional if the history endpoint is unavailable.
-    }
-  };
+  const currentNav =
+    NAV_ITEMS.find((item) => item.id === activeModule) ?? NAV_ITEMS[0];
 
-  const saveSearchKeyword = async (value: string) => {
-    try {
-      const response = await fetch(`${apiBaseUrl}/api/search-history`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          keyword: value,
-        }),
-      });
-
-      if (!response.ok) {
-        return;
-      }
-
-      const data = (await response.json()) as SearchHistoryResponse;
-      setSearchHistory(data.items);
-    } catch {
-      // Keep collection successful even if history persistence fails.
-    }
-  };
-
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-
-    if (jobsMode === "manualUrl") {
-      setDetailsError("");
-      const preparedManualJobs = prepareManualUrlJobs();
-
-      if ("error" in preparedManualJobs) {
-        setError(preparedManualJobs.error);
-        return;
-      }
-
-      setError("");
-      await extractManualUrls(
-        preparedManualJobs.urls,
-        preparedManualJobs.processedUrls,
-      );
-      return;
-    }
-
-    if (jobsMode === "keyword" && keyword.trim() === "") {
-      setError("Please enter a search keyword.");
-      return;
-    }
-
-    if (jobsMode === "category" && categorySearch.categoryIds.length === 0) {
-      setError("Select at least one category.");
-      return;
-    }
-
-    setLoading(true);
-    setError("");
-    setDetailsError("");
-
-    const requestBody = jobsMode === "category" ? {
-      categorySearch: {
-        ...categorySearch,
-        radius: categorySearch.location === "all" ? 0 : Number(categorySearch.radius),
-        maxPages: categorySearch.mode === "limited" ? Number(categorySearch.maxPages) : undefined,
-      },
-    } : {
-      searchParams: {
-        keyword,
-        location,
-        radius: radius.trim() === "" ? 0 : Number(radius),
-      },
-    };
-
-    try {
-      const response = await fetch(`${apiBaseUrl}/api/collect`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(requestBody),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        const errorData = data as { error?: string; message?: string };
-        if (jobsMode === "category") {
-          const message = errorData.message ?? "Request failed";
-          setError(meta ? `${message} Previous collection results are shown.` : message);
-          return;
-        }
-        setItems([]);
-        setSource("");
-        setTotal(0);
-        setMeta(null);
-        setSelectedJobUrls([]);
-        setDetailItems([]);
-        setLastProcessedUrls([]);
-        setError(errorData.message ?? "Request failed");
-        return;
-      }
-
-      const successData = data as CollectResponse;
-      const queryNames = jobsMode === "category"
-        ? jobsCzCategories.filter(({ id }) => categorySearch.categoryIds.includes(id)).map(({ name }) => name)
-        : [keyword];
-      setCsvFileName(createJobsCsvFileName(queryNames));
-      setItems(successData.items);
-      setResultsPage(1);
-      setSource(successData.source);
-      setTotal(successData.total);
-      setMeta(successData.meta);
-      setSelectedJobUrls([]);
-      setDetailItems([]);
-      setLastProcessedUrls([]);
-
-      if (jobsMode === "keyword") {
-        await saveSearchKeyword(keyword);
-      }
-    } catch {
-      if (jobsMode === "category") {
-        const message = "Unable to receive category results from the backend.";
-        setError(meta ? `${message} Previous collection results are shown.` : message);
-        return;
-      }
-      setItems([]);
-      setSource("");
-      setTotal(0);
-      setMeta(null);
-      setSelectedJobUrls([]);
-      setDetailItems([]);
-      setLastProcessedUrls([]);
-      setError("Unable to connect to the backend.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const toggleJobSelection = (jobUrl: string) => {
-    setSelectedJobUrls((currentSelection) =>
-      currentSelection.includes(jobUrl)
-        ? currentSelection.filter((item) => item !== jobUrl)
-        : [...currentSelection, jobUrl],
-    );
-  };
-
-  const handleSelectAllJobs = () => {
-    setSelectedJobUrls(items.map((item) => item.url));
-  };
-
-  const handleClearSelectedJobs = () => {
-    setSelectedJobUrls([]);
-  };
-
-  const handleExtractSelectedDetails = async () => {
-    if (selectedJobs.length === 0) {
-      return;
-    }
-
-    if (selectedJobs.length > maxDetailExtractionJobs) {
-      setDetailsError(
-        `You can extract details for up to ${maxDetailExtractionJobs} jobs at a time.`,
-      );
-      return;
-    }
-
-    await extractSelectedDetails([...selectedJobs]);
-  };
-
-  const extractSelectedDetails = async (
-    requestJobs: Job[],
-  ) => {
-    setExtractingDetails(true);
-    setDetailsError("");
-    setDetailItems([]);
-
-    try {
-      const response = await fetch(`${apiBaseUrl}/api/extract-details`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          jobs: requestJobs,
-        }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        const errorData = data as { error?: string; message?: string };
-        setDetailsError(errorData.message ?? "Detail extraction failed");
-        return;
-      }
-
-      const successData = data as DetailExtractionResponse;
-      const sourceByUrl = new Map(
-        requestJobs.map((job) => [job.url, job.source] as const),
-      );
-
-      setDetailItems(
-        successData.items.map((item) => ({
-          ...item,
-          source: item.source ?? sourceByUrl.get(item.originalUrl) ?? "jobs.cz",
-        })),
-      );
-    } catch {
-      setDetailsError("Unable to connect to the backend for detail extraction.");
-    } finally {
-      setExtractingDetails(false);
-    }
-  };
-
-  const extractManualUrls = async (
-    urls: string[],
-    processedUrlsSnapshot: string[],
-  ) => {
-    setExtractingDetails(true);
-    setDetailsError("");
-    setDetailItems([]);
-
-    try {
-      const response = await fetch(`${apiBaseUrl}/api/extract-manual-urls`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          urls,
-        }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        const errorData = data as { error?: string; message?: string };
-        setDetailsError(errorData.message ?? "Manual URL extraction failed");
-        return;
-      }
-
-      const successData = data as DetailExtractionResponse;
-
-      setLastProcessedUrls(processedUrlsSnapshot);
-      setDetailItems(
-        successData.items.map((item) => ({
-          ...item,
-          source: item.source ?? "manual-url",
-        })),
-      );
-    } catch {
-      setDetailsError("Unable to connect to the backend for manual URL extraction.");
-    } finally {
-      setExtractingDetails(false);
-    }
-  };
-
-  const prepareManualUrlJobs = (): PreparedManualUrlJobs => {
-    const normalizedInputs = manualUrls.map((value) => value.trim());
-    const nonEmptyInputs = normalizedInputs
-      .map((value, index) => ({
-        value,
-        index,
-      }))
-      .filter((item) => item.value !== "");
-
-    if (nonEmptyInputs.length === 0) {
-      return { error: "Enter at least one URL to extract details." } as const;
-    }
-
-    for (const item of nonEmptyInputs) {
-      if (!isSupportedManualUrl(item.value)) {
-        return {
-          error: `URL ${item.index + 1} must start with http:// or https://.`,
-        } as const;
-      }
-    }
-
-    const uniqueUrls: string[] = [];
-    const seenUrls = new Set<string>();
-
-    for (const item of nonEmptyInputs) {
-      if (!seenUrls.has(item.value)) {
-        seenUrls.add(item.value);
-        uniqueUrls.push(item.value);
-      }
-    }
-
-    if (uniqueUrls.length > maxDetailExtractionJobs) {
-      return {
-        error: `You can extract details for up to ${maxDetailExtractionJobs} unique URLs at a time.`,
-      } as const;
-    }
-
-    return {
-      urls: uniqueUrls,
-      processedUrls: uniqueUrls,
-    } as const;
-  };
-
-  const handleManualUrlChange = (index: number, value: string) => {
-    setManualUrls((currentUrls) =>
-      currentUrls.map((item, itemIndex) => (itemIndex === index ? value : item)),
-    );
-  };
-
-  const handleAddManualUrl = () => {
-    setManualUrls((currentUrls) =>
-      currentUrls.length >= maxDetailExtractionJobs
-        ? currentUrls
-        : [...currentUrls, ""],
-    );
-  };
-
-  const handleRemoveManualUrl = (index: number) => {
-    setManualUrls((currentUrls) =>
-      currentUrls.length === 1
-        ? currentUrls
-        : currentUrls.filter((_, itemIndex) => itemIndex !== index),
-    );
-  };
-
-  const handleExportCsv = () => {
-    if (!meta && items.length === 0) {
-      return;
-    }
-
-    const blob = new Blob([createJobsCsv(items, source || "jobs.cz", meta)], {
-      type: "text/csv;charset=utf-8;",
-    });
-    const downloadUrl = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-
-    link.href = downloadUrl;
-    link.download = csvFileName;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(downloadUrl);
-  };
-
-  const handleClearResults = () => {
-    setItems([]);
-    setResultsPage(1);
-    setSource("");
-    setTotal(0);
-    setMeta(null);
-    setSelectedJobUrls([]);
-    setDetailItems([]);
-    setLastProcessedUrls([]);
-    setError("");
-    setDetailsError("");
-  };
-
-  const handleDownloadDetailsTxt = () => {
-    if (!hasDetailItems) {
-      return;
-    }
-
-    const successCount = detailItems.filter(
-      (item) => item.status === "success",
-    ).length;
-    const errorCount = detailItems.length - successCount;
-    const sections = [
-      "============================================================",
-      "WEB GRABBER DETAILS EXPORT",
-      "==========================",
-      "",
-      "Generated at:",
-      formatTimestamp(new Date()),
-      "",
-      "Total selected:",
-      String(detailItems.length),
-      "",
-      "Successfully extracted:",
-      String(successCount),
-      "",
-      "Errors:",
-      String(errorCount),
-      "",
-      ...detailItems.flatMap((item, index) => [
-        "============================================================",
-        `POSITION ${index + 1}`,
-        "==========",
-        "",
-        "Title:",
-        item.title,
-        "",
-        "Company:",
-        item.company,
-        "",
-        "Location:",
-        item.location,
-        "",
-        "Source:",
-        item.source,
-        "",
-        "Original URL:",
-        item.originalUrl,
-        "",
-        "Final URL:",
-        item.finalUrl,
-        "",
-        "Status:",
-        item.status.toUpperCase(),
-        "",
-        "Error:",
-        item.error ?? "",
-        "",
-        "---",
-        "",
-        "## FULL PAGE TEXT",
-        "",
-        item.detailText || "*",
-        "",
-      ]),
-    ];
-
-    downloadTextFile(
-      sections.join("\n"),
-      "web-grabber-details.txt",
-    );
-  };
-
-  const handleDownloadProcessedUrlsTxt = () => {
-    if (lastProcessedUrls.length === 0) {
-      return;
-    }
-
-    downloadTextFile(
-      lastProcessedUrls.join("\n"),
-      "web-grabber-processed-urls.txt",
-    );
+  const handleSelectModule = (id: ModuleId) => {
+    setActiveModule(id);
+    setSidebarOpen(false);
   };
 
   return (
-    <main className="app">
-      <h1>Web Grabber</h1>
+    <div className="atlas-shell">
+      {sidebarOpen ? (
+        <button
+          type="button"
+          className="sidebar-backdrop"
+          aria-label="Close navigation menu"
+          onClick={() => setSidebarOpen(false)}
+        />
+      ) : null}
 
-      <form
-        className="collect-form"
-        onSubmit={
-          appTab === "jobs"
-            ? handleSubmit
-            : (event) => event.preventDefault()
-        }
+      <aside
+        className={sidebarOpen ? "atlas-sidebar open" : "atlas-sidebar"}
+        aria-label="Primary navigation"
       >
-        <div className="mode-switch" role="group" aria-label="Source">
-          {appTabs.map(({ id, label }) => (
-            <button
-              key={id}
-              type="button"
-              className={appTab === id ? "tab-button active" : "tab-button"}
-              aria-pressed={appTab === id}
-              onClick={() => setAppTab(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {appTab === "jobs" ? (
-          <div className="mode-switch" role="group" aria-label="Jobs.cz search mode">
-            {jobsModes.map(({ id, label }) => (
-              <button
-                key={id}
-                type="button"
-                className={jobsMode === id ? "tab-button active" : "tab-button"}
-                aria-pressed={jobsMode === id}
-                onClick={() => {
-                  setJobsMode(id);
-                  setError("");
-                  setDetailsError("");
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        ) : null}
-
-        {appTab === "sreality" ? <SrealitySearchTab />
-          : appTab === "portals" ? <OtherJobPortals />
-          : jobsMode === "category" ? (
-            <CategorySearchFields value={categorySearch} onChange={setCategorySearch} disabled={loading} />
-          ) : jobsMode === "keyword" ? (
-          <>
-            <div className="field-grid">
-              <label className="field">
-                <span>Keyword</span>
-                <input
-                  type="text"
-                  list="search-history"
-                  value={keyword}
-                  onChange={(event) => setKeyword(event.target.value)}
-                  placeholder="Enter keyword..."
-                />
-              </label>
-
-              <datalist id="search-history">
-                {searchHistory.map((item) => (
-                  <option key={item} value={item} />
-                ))}
-              </datalist>
-
-              <label className="field">
-                <span>Location</span>
-                <input
-                  type="text"
-                  value={location}
-                  onChange={(event) => setLocation(event.target.value)}
-                  placeholder="Praha"
-                />
-              </label>
-
-              <label className="field">
-                <span>Radius</span>
-                <input
-                  type="number"
-                  min="0"
-                  value={radius}
-                  onChange={(event) => setRadius(event.target.value)}
-                  placeholder="0"
-                />
-              </label>
-
-            </div>
-
-          </>
-        ) : (
-          <>
-            <div className="url-input-list">
-              {manualUrls.map((urlValue, index) => (
-                <div className="url-input-row" key={`manual-url-${index}`}>
-                  <label className="field url-input-field">
-                    <span>{`URL ${index + 1}`}</span>
-                    <input
-                      type="url"
-                      value={urlValue}
-                      onChange={(event) =>
-                        handleManualUrlChange(index, event.target.value)
-                      }
-                      placeholder="https://example.com/job"
-                      disabled={extractingDetails}
-                    />
-                  </label>
-
-                  {manualUrls.length > 1 ? (
-                    <button
-                      type="button"
-                      className="secondary compact-button"
-                      onClick={() => handleRemoveManualUrl(index)}
-                      disabled={extractingDetails}
-                    >
-                      Remove
-                    </button>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              className="secondary"
-              onClick={handleAddManualUrl}
-              disabled={
-                extractingDetails || manualUrls.length >= maxDetailExtractionJobs
-              }
-            >
-              Add another URL
-            </button>
-            <p className="hint">
-              Empty fields are ignored. Only http:// and https:// URLs are
-              accepted. Duplicate URLs are removed automatically before
-              extraction.
-            </p>
-          </>
-        )}
-
-        {appTab === "jobs" ? <div className="collect-form-footer">
-          <button
-            type="submit"
-            disabled={loading || extractingDetails || (jobsMode === "category" && categorySearch.categoryIds.length === 0)}
-          >
-            {isPrimaryActionLoading
-              ? jobsMode === "manualUrl" ? "Extracting..." : "Collecting..."
-              : jobsMode === "manualUrl" ? "Extract URL details"
-                : jobsMode === "category" ? "Collect selected categories" : "Collect all results"}
-          </button>
-
-          {meta || items.length > 0 ? (
-            <div className="collect-form-actions">
-              <button
-                type="button"
-                className="secondary"
-                onClick={handleClearResults}
-              >
-                Clear list
-              </button>
-              <button type="button" onClick={handleExportCsv}>
-                Export CSV
-              </button>
-            </div>
-          ) : null}
-        </div> : null}
-      </form>
-
-      {appTab === "jobs" ? (
-        <>
-      {error ? <p className="message error">{error}</p> : null}
-      {!meta?.categorySearch && meta?.stoppedBy === "safety_max_pages" ? (
-        <p className="message warning">
-          Collection stopped because the safety limit of {maxJobsCzPages} pages was reached.
-        </p>
-      ) : null}
-      {!meta?.categorySearch && meta?.stoppedBy === "captcha_or_block" ? (
-        <p className="message warning">
-          Jobs.cz returned CAPTCHA/block page. Partial results are available.
-          Try again later or reduce request size.
-        </p>
-      ) : null}
-
-      <section className="results">
-        <div className="results-header">
-          <div>
-            <h2>Results</h2>
-            <p>Source: {source || "jobs.cz"} · Total: {total}</p>
-            {meta ? <JobsCollectionSummary meta={meta} total={total} /> : null}
+        <div className="sidebar-brand">
+          <AtlasLogo />
+          <div className="brand-copy">
+            <strong>BavaAtlas</strong>
+            <span>Search &amp; Intelligence</span>
           </div>
         </div>
 
-        {items.length > 0 ? (
-          <div className="selection-toolbar">
-            <div className="selection-toolbar-main">
-              <label className="selection-count">
-                Selected: {selectedCount}
-              </label>
-              <button
-                type="button"
-                className="secondary"
-                onClick={handleSelectAllJobs}
-                disabled={allSelected}
-              >
-                Select all results
-              </button>
-              <button
-                type="button"
-                className="secondary"
-                onClick={handleClearSelectedJobs}
-                disabled={selectedCount === 0}
-              >
-                Clear selection
-              </button>
-              <button
-                type="button"
-                onClick={handleExtractSelectedDetails}
-                disabled={
-                  loading ||
-                  extractingDetails ||
-                  selectedCount === 0 ||
-                  tooManySelected
-                }
-              >
-                Extract selected details
-              </button>
-            </div>
-          </div>
-        ) : null}
-
-        {tooManySelected ? (
-          <p className="message warning">
-            Select no more than {maxDetailExtractionJobs} jobs per extraction run.
-          </p>
-        ) : null}
-        {extractingDetails ? (
-          <p className="message info">Extracting job details...</p>
-        ) : null}
-        {detailsError ? <p className="message error">{detailsError}</p> : null}
-
-        {items.length > 0 ? (
-          <JobsResultsPagination
-            page={page}
-            pageCount={pageCount}
-            rowsPerPage={rowsPerPage}
-            startIndex={startIndex}
-            total={items.length}
-            onPageChange={setResultsPage}
-            onRowsPerPageChange={(rows) => {
-              setRowsPerPage(rows);
-              setResultsPage(1);
-            }}
-          />
-        ) : null}
-        <div className="results-table-shell">
-          <table aria-label="Job results">
-            <thead>
-              <tr>
-                <th>Select</th>
-                <th scope="col">No.</th>
-                <th>Title</th>
-                <th>Company</th>
-                <th>Location</th>
-                <th>Page</th>
-                <th>Source</th>
-                <th>Category</th>
-                <th>URL</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.length > 0 ? (
-                pageItems.map((item, index) => (
-                  <tr key={item.url}>
-                    <td>
-                      <input
-                        type="checkbox"
-                        checked={selectedJobUrlSet.has(item.url)}
-                        onChange={() => toggleJobSelection(item.url)}
-                        aria-label={`Select ${item.title}`}
-                      />
-                    </td>
-                    <td>{startIndex + index + 1}</td>
-                    <td>{item.title}</td>
-                    <td>{item.company}</td>
-                    <td>{item.location}</td>
-                    <td>{item.page}</td>
-                    <td>{item.source}</td>
-                    <td>{item.categories?.join(", ") ?? "—"}</td>
-                    <td>
-                      <a href={item.url} target="_blank" rel="noreferrer">
-                        Open
-                      </a>
-                    </td>
-                  </tr>
-                ))
-                ) : (
-                  <tr>
-                    <td colSpan={9}>No results yet.</td>
-                  </tr>
-                )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section className="results">
-        <div className="results-header">
-          <div>
-            <h2>Extracted Details</h2>
-            <p>Total: {detailItems.length}</p>
-          </div>
-          {hasDetailItems && !extractingDetails ? (
-            <div className="results-actions">
-              <button type="button" onClick={handleDownloadDetailsTxt}>
-                Download Details TXT
-              </button>
-              {lastProcessedUrls.length > 0 ? (
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={handleDownloadProcessedUrlsTxt}
-                >
-                  Download Processed URLs TXT
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-
-        <div className="results-table-shell">
-          <table>
-            <thead>
-              <tr>
-                <th>Title</th>
-                <th>Company</th>
-                <th>Status</th>
-                <th>Final URL</th>
-                <th>Preview</th>
-                <th>Error</th>
-              </tr>
-            </thead>
-            <tbody>
-              {detailItems.length > 0 ? (
-                detailItems.map((item) => (
-                  <tr key={`${item.originalUrl}-${item.status}-${item.finalUrl}`}>
-                    <td>{item.title}</td>
-                    <td>{item.company}</td>
-                    <td>
-                      <span
+        <nav className="sidebar-nav">
+          {NAV_GROUPS.map((group) => (
+            <div className="nav-group" key={group.id}>
+              <div className="nav-group-title">{group.title}</div>
+              <div className="nav-group-list">
+                {NAV_ITEMS.filter((item) => item.group === group.id).map(
+                  (item) => {
+                    const isActive = activeModule === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
                         className={
-                          item.status === "success"
-                            ? "status-chip success"
-                            : "status-chip error"
+                          isActive ? "nav-item active" : "nav-item"
                         }
+                        aria-current={isActive ? "page" : undefined}
+                        onClick={() => handleSelectModule(item.id)}
                       >
-                        {item.status}
-                      </span>
-                    </td>
-                    <td className="url-cell">
-                      {item.finalUrl ? (
-                        <a href={item.finalUrl} target="_blank" rel="noreferrer">
-                          {item.finalUrl}
-                        </a>
-                      ) : (
-                        "-"
-                      )}
-                    </td>
-                    <td className="detail-preview">
-                      {item.detailText ? createDetailPreview(item.detailText) : "-"}
-                    </td>
-                    <td>
-                      {item.error ? (
-                        <>
-                          {item.error}
-                          {item.errorCode ? ` (${item.errorCode})` : ""}
-                        </>
-                      ) : (
-                        "-"
-                      )}
-                    </td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan={6}>No extracted details yet.</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+                        <span className="nav-item-label">{item.label}</span>
+                        {item.badge ? (
+                          <span
+                            className={`nav-badge ${item.badgeTone ?? "planned"}`}
+                          >
+                            {item.badge}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  },
+                )}
+              </div>
+            </div>
+          ))}
+        </nav>
+
+        <div className="sidebar-footer">
+          <div className="health-card">
+            <div className="health-row">
+              <span
+                className={
+                  health.online ? "status-dot online" : "status-dot offline"
+                }
+                aria-hidden="true"
+              />
+              <span className="health-label">
+                {health.online ? "Backend Online" : "Backend Offline"}
+              </span>
+              <button
+                type="button"
+                className="health-refresh"
+                onClick={() => void refreshHealth()}
+                disabled={checkingHealth}
+                title="Re-check backend connection"
+              >
+                {checkingHealth ? "..." : "↻"}
+              </button>
+            </div>
+            <div className="health-url" title={health.apiBaseUrl}>
+              {health.apiBaseUrl}
+            </div>
+          </div>
         </div>
-      </section>
-        </>
-      ) : null}
-    </main>
+      </aside>
+
+      <div className="atlas-main">
+        <header className="workspace-header">
+          <div className="workspace-header-left">
+            <button
+              type="button"
+              className="secondary menu-toggle"
+              onClick={() => setSidebarOpen((open) => !open)}
+              aria-label="Toggle navigation menu"
+            >
+              ☰ Menu
+            </button>
+            <div>
+              <div className="workspace-title-row">
+                <h1>{currentNav.label}</h1>
+                {currentNav.badge ? (
+                  <span
+                    className={`status-chip ${
+                      currentNav.badgeTone === "live" ? "success" : "info"
+                    }`}
+                  >
+                    {currentNav.badge}
+                  </span>
+                ) : null}
+              </div>
+              <p className="workspace-subtitle">{currentNav.description}</p>
+            </div>
+          </div>
+        </header>
+
+        <main className="workspace-content">
+          {activeModule === "jobs" ? <JobsCzModule /> : null}
+          {activeModule === "sreality" ? <SrealitySearchTab /> : null}
+          {activeModule === "portals" ? <OtherJobPortals /> : null}
+
+          {activeModule === "science" ? (
+            <ModulePlaceholder
+              title="Science & Medicine Acquisition (Experiment 001)"
+              stage="Planned · Stage 2"
+              summary="Dedicated acquisition and verification workflow for open-access scientific publications."
+              highlights={[
+                "Search Europe PMC, PubMed, and OpenAlex with quota tracking and zero paid-API drift.",
+                "Automatic DOI verification via Crossref and retraction status checks via OpenAlex / Retraction Watch.",
+                "Structured JATS XML & PDF extraction into clean Markdown sections for Progressive Disclosure.",
+                "AI-connector triage & private summarization + JSONL / Markdown dataset export for BavaVita.",
+              ]}
+            />
+          ) : null}
+
+          {activeModule === "huggingface" ? (
+            <ModulePlaceholder
+              title="Hugging Face Datasets & Model Cards"
+              stage="Planned · Stage 4"
+              summary="Specialized module for discovering, filtering, and archiving training datasets."
+              highlights={[
+                "Search Hugging Face datasets and model repositories with metadata, size, and license inspection.",
+                "Pre-download triage via your external AI-connector to decide which files fit your dataset.",
+                "Versioned downloads with SHA-256 checksums, immutable raw storage, and provenance tracking.",
+              ]}
+            />
+          ) : null}
+
+          {activeModule === "universal" ? (
+            <ModulePlaceholder
+              title="Universal URL & PDF Collector"
+              stage="Planned · Stage 2"
+              summary="General-purpose web and PDF acquisition backed by BavaAtlas Core security and storage."
+              highlights={[
+                "Fast HTTP-first fetching with automatic Playwright fallback for JS-rendered pages.",
+                "Full SSRF protection (private IP blocking, redirect inspection, Playwright route filtering).",
+                "Readability HTML & PyMuPDF extraction into immutable raw files and indexed Markdown sections.",
+              ]}
+              actionLabel="Use Jobs.cz Manual URLs for now"
+              onAction={() => handleSelectModule("jobs")}
+            />
+          ) : null}
+
+          {activeModule === "tasks" ? (
+            <ModulePlaceholder
+              title="Tasks, Guardrails & Execution Logs"
+              stage="Core · Stage 1–3"
+              summary={`Connected endpoint: ${health.apiBaseUrl} (${health.online ? "online" : "offline"}).`}
+              highlights={[
+                "Live task queue and SSE progress stream across all active modules.",
+                "Human-in-the-Loop (HITL) approval gates before heavy batch downloads.",
+                "Structured JSON execution traces with timings, cache hits, and error diagnostics.",
+              ]}
+              actionLabel={
+                checkingHealth ? "Checking backend..." : "Check backend health"
+              }
+              onAction={() => void refreshHealth()}
+            />
+          ) : null}
+
+          {activeModule === "viewer" ? (
+            <ModulePlaceholder
+              title="Split-View Document Library"
+              stage="Core · Stage 1–5"
+              summary="Local SQLite FTS5 search and side-by-side verification viewer."
+              highlights={[
+                "Instant full-text search across all collected documents without re-downloading.",
+                "Left pane: immutable original PDF/HTML served over HTTP (/api/artifacts/:id/raw — Electron-ready).",
+                "Right pane: clean extracted Markdown sections, verification badges (L1–L4), and audit history.",
+              ]}
+            />
+          ) : null}
+        </main>
+      </div>
+    </div>
   );
 }
 

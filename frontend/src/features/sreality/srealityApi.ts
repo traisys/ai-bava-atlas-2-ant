@@ -1,10 +1,9 @@
+import { getApiBaseUrl } from "../../api/config";
 import type {
   SrealityApiError,
   SrealitySearchPreviewRequest,
   SrealitySearchPreviewResponse,
 } from "./srealityTypes";
-
-const apiBaseUrl = "http://localhost:4000";
 
 export class SrealityRequestError extends Error {
   public constructor(
@@ -22,7 +21,7 @@ export async function checkSrealityResultCount(
   let response: Response;
 
   try {
-    response = await fetch(`${apiBaseUrl}/api/sreality/search-preview`, {
+    response = await fetch(`${getApiBaseUrl()}/api/sreality/search-preview`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

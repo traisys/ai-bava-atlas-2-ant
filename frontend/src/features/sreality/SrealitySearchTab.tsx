@@ -171,58 +171,156 @@ export default function SrealitySearchTab(): JSX.Element {
   };
 
   return (
-    <section className="sreality-search-tab" aria-labelledby="sreality-title">
-      <div>
-        <h2 id="sreality-title">Sreality apartment search</h2>
-        <p className="hint">
-          Search sale apartment listings using fixed property and layout filters.
-          Enter only the maximum price.
-        </p>
-      </div>
+    <div className="module-stack">
+      <section className="glass-card" aria-labelledby="sreality-title">
+        <div className="card-header">
+          <div>
+            <h2 id="sreality-title">Apartment Sale Collector</h2>
+            <p className="hint">
+              Search sale apartment listings using fixed property and layout filters.
+              Choose the maximum price threshold to collect listings.
+            </p>
+          </div>
+        </div>
 
-      <label className="field sreality-price-field">
-        <span>Maximum price</span>
-        <select
-          value={priceTo}
-          onChange={(event) => handlePriceChange(event.target.value)}
-          disabled={loading}
-        >
-          {PRICE_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      </label>
+        <div className="sreality-controls">
+          <label className="field sreality-price-field">
+            <span>Maximum price</span>
+            <select
+              value={priceTo}
+              onChange={(event) => handlePriceChange(event.target.value)}
+              disabled={loading}
+            >
+              {PRICE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
 
-      <button type="button" onClick={handleCheck} disabled={loading}>
-        {loading ? "Checking..." : "Check result count"}
-      </button>
+          <button type="button" onClick={handleCheck} disabled={loading}>
+            {loading ? "Collecting listings..." : "Check & collect listings"}
+          </button>
+        </div>
 
-      {error ? <p className="message error">{error}</p> : null}
+        {error ? <p className="message error">{error}</p> : null}
+      </section>
 
       {result ? (
-        <div className="sreality-preview-result">
-          <h3>Search preview</h3>
-          <dl className="preview-details">
-            <div><dt>Source</dt><dd>{result.source}</dd></div>
-            <div><dt>Reported total</dt><dd>{result.reportedTotal}</dd></div>
-            <div><dt>Reported total text</dt><dd>{result.reportedTotalText}</dd></div>
-            <div><dt>Collected total</dt><dd>{result.collectedTotal}</dd></div>
-            <div><dt>Pages visited</dt><dd>{result.pagesVisited}</dd></div>
-            <div><dt>Maximum price</dt><dd>{formatPrice(result.filters.priceTo)}</dd></div>
-            <div>
-              <dt>Applied fixed filters</dt>
-              <dd>
-                {result.filters.propertyType}; {result.filters.offerType};{" "}
-                {result.filters.layouts.join(", ")}
-              </dd>
+        <>
+          <section className="glass-card">
+            <div className="card-header">
+              <div>
+                <h2>Collection Summary</h2>
+                <p className="hint">
+                  {result.filters.propertyType} · {result.filters.offerType} ·{" "}
+                  {result.filters.layouts.join(", ")}
+                </p>
+              </div>
+              <div className="card-actions">
+                <span
+                  className={
+                    result.status === "complete"
+                      ? "status-chip success"
+                      : "status-chip warning"
+                  }
+                >
+                  {result.status}
+                </span>
+                <button type="button" onClick={handleDownload}>
+                  Download TXT
+                </button>
+              </div>
             </div>
-            <div><dt>Result URL</dt><dd className="result-url"><a href={result.resultUrl} target="_blank" rel="noreferrer">{result.resultUrl}</a></dd></div>
-          </dl>
-          <button type="button" onClick={handleDownload}>Download TXT</button>
-        </div>
+
+            <div className="kpi-grid">
+              <div className="kpi-card">
+                <span className="kpi-label">Reported Total</span>
+                <strong className="kpi-value">{result.reportedTotal}</strong>
+              </div>
+              <div className="kpi-card">
+                <span className="kpi-label">Collected</span>
+                <strong className="kpi-value">{result.collectedTotal}</strong>
+              </div>
+              <div className="kpi-card">
+                <span className="kpi-label">Pages Visited</span>
+                <strong className="kpi-value">{result.pagesVisited}</strong>
+              </div>
+              <div className="kpi-card">
+                <span className="kpi-label">Max Price</span>
+                <strong className="kpi-value">
+                  {formatPrice(result.filters.priceTo)}
+                </strong>
+              </div>
+            </div>
+
+            <dl className="preview-details">
+              <div>
+                <dt>Source</dt>
+                <dd>{result.source}</dd>
+              </div>
+              <div>
+                <dt>Reported text</dt>
+                <dd>{result.reportedTotalText}</dd>
+              </div>
+              <div>
+                <dt>Stopped by</dt>
+                <dd>{result.stoppedBy}</dd>
+              </div>
+              <div>
+                <dt>Result URL</dt>
+                <dd className="result-url">
+                  <a href={result.resultUrl} target="_blank" rel="noreferrer">
+                    {result.resultUrl}
+                  </a>
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          {result.listings.length > 0 ? (
+            <section className="glass-card">
+              <div className="card-header">
+                <div>
+                  <h2>Collected Listings</h2>
+                  <p className="hint">Total: {result.listings.length}</p>
+                </div>
+              </div>
+              <div className="results-table-shell">
+                <table aria-label="Sreality listings">
+                  <thead>
+                    <tr>
+                      <th scope="col">No.</th>
+                      <th>Title</th>
+                      <th>Location</th>
+                      <th>Price</th>
+                      <th>Page</th>
+                      <th>URL</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {result.listings.map((listing, index) => (
+                      <tr key={`${listing.url}-${index}`}>
+                        <td>{index + 1}</td>
+                        <td>{listing.title}</td>
+                        <td>{listing.location}</td>
+                        <td>{listing.price}</td>
+                        <td>{listing.page}</td>
+                        <td>
+                          <a href={listing.url} target="_blank" rel="noreferrer">
+                            Open
+                          </a>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ) : null}
+        </>
       ) : null}
-    </section>
+    </div>
   );
 }
