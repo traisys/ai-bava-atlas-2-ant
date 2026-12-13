@@ -8,6 +8,32 @@ import {
   type DocumentListItemDto,
 } from "../../api/coreApi";
 import CopyButton from "../../components/CopyButton";
+import { getArtifactDownloadUrl } from "../huggingface/huggingfaceApi";
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function isPreviewableInIframe(mimeType: string): boolean {
+  const lower = mimeType.toLowerCase();
+  return lower.includes("text/html") || lower.includes("application/pdf");
+}
+
+function buildDownloadName(title: string, rawPath: string): string {
+  const extMatch = rawPath.match(/\.([a-zA-Z0-9]+)$/);
+  const ext = extMatch ? `.${extMatch[1]}` : "";
+  const cleaned = title
+    .replace(/\s*::\s*/g, "__")
+    .replace(/[^a-zA-Z0-9._-]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 90);
+  if (ext && !cleaned.toLowerCase().endsWith(ext.toLowerCase())) {
+    return `${cleaned}${ext}`;
+  }
+  return cleaned || `artifact${ext}`;
+}
 
 interface DocumentViewerPanelProps {
   initialDocumentId?: string | null;
@@ -213,16 +239,48 @@ export default function DocumentViewerPanel({
                     ) : null}
                   </div>
                   {detail.artifact ? (
-                    <iframe
-                      title={detail.document.title}
-                      className="raw-preview-frame"
-                      src={getRawArtifactUrl(detail.artifact.id)}
-                      sandbox={
-                        detail.artifact.mimeType.includes("pdf")
-                          ? undefined
-                          : ""
-                      }
-                    />
+                    isPreviewableInIframe(detail.artifact.mimeType) ? (
+                      <iframe
+                        title={detail.document.title}
+                        className="raw-preview-frame"
+                        src={getRawArtifactUrl(detail.artifact.id)}
+                        sandbox={
+                          detail.artifact.mimeType.includes("pdf")
+                            ? undefined
+                            : ""
+                        }
+                      />
+                    ) : (
+                      <div className="binary-artifact-card">
+                        <strong>Dataset / Binary File</strong>
+                        <p className="hint">
+                          Browser cannot render{" "}
+                          <code>{detail.artifact.mimeType}</code> inline. The
+                          immutable original is safely stored and ready for
+                          training.
+                        </p>
+                        <div className="meta-pill-strip">
+                          <span className="meta-pill">
+                            Size: {formatFileSize(detail.artifact.sizeBytes)}
+                          </span>
+                          <span className="meta-pill mono">
+                            SHA-256: {detail.artifact.sha256.slice(0, 14)}…
+                          </span>
+                        </div>
+                        <a
+                          className="download-link-btn"
+                          href={getArtifactDownloadUrl(
+                            detail.artifact.id,
+                            buildDownloadName(
+                              detail.document.title,
+                              detail.artifact.rawPath,
+                            ),
+                          )}
+                        >
+                          Download File to PC ↓
+                        </a>
+                      </div>
+                    )
                   ) : (
                     <p className="hint">No raw artifact stored.</p>
                   )}
@@ -231,8 +289,9 @@ export default function DocumentViewerPanel({
                 <div className="split-pane">
                   <div className="split-pane-header">
                     <strong>Extracted Text</strong>
-                    <div className="card-actions">
+                    <div className="split-pane-controls">
                       <select
+                        className="split-section-select"
                         value={selectedSectionId}
                         onChange={(event) =>
                           setSelectedSectionId(event.target.value)

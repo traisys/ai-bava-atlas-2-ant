@@ -51,6 +51,8 @@ settingsRouter.post("/huggingface", (req, res) => {
   const updated = core.settings.updateHuggingFace({
     token: typeof req.body?.token === "string" ? req.body.token : undefined,
     clearToken: Boolean(req.body?.clearToken),
+    exportDir:
+      typeof req.body?.exportDir === "string" ? req.body.exportDir : undefined,
   });
   res.json(updated);
 });

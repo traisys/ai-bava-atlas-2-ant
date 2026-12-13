@@ -1,7 +1,11 @@
+import { existsSync } from "node:fs";
+import { copyFile, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { appConfig } from "../../config/env";
 import { splitMarkdownIntoSections } from "../../extraction/sectionSplitter";
+import { resolveSafePath } from "../../security/pathSafety";
+import { safeFetchToFile } from "../../security/ssrfGuard";
 import type {
   ArtifactRecord,
   BavaDatabase,
@@ -11,7 +15,28 @@ import type { FileStore } from "../../storage/fileStore";
 import { ApiGatewayClient } from "../api/ApiGatewayClient";
 
 const HF_BASE_URL = "https://huggingface.co";
+const HF_DATASETS_SERVER = "https://datasets-server.huggingface.co";
 const REPO_ID_PATTERN = /^[a-zA-Z0-9._-]+(?:\/[a-zA-Z0-9._-]+)?$/;
+
+const DATA_FILE_EXTS = new Set([
+  ".parquet",
+  ".jsonl",
+  ".ndjson",
+  ".csv",
+  ".tsv",
+  ".arrow",
+  ".json",
+  ".txt",
+]);
+
+const META_FILENAMES = new Set([
+  "manifest.json",
+  "dataset_infos.json",
+  "dataset_info.json",
+  "package.json",
+  "config.json",
+  "requirements.txt",
+]);
 
 export type HfSortField = "downloads" | "likes" | "lastModified";
 
@@ -33,6 +58,7 @@ export interface HfDatasetFile {
   size: number;
   oid: string | null;
   lfs: boolean;
+  isDataFile: boolean;
 }
 
 export interface HfDatasetDetail {
@@ -48,6 +74,17 @@ export interface HfDatasetDetail {
   url: string;
   readme: string;
   files: HfDatasetFile[];
+  dataFilesCount: number;
+  dataFilesTotalBytes: number;
+}
+
+export interface HfDatasetPreview {
+  repoId: string;
+  config: string;
+  split: string;
+  columns: string[];
+  rows: Array<Record<string, string>>;
+  totalRowsAvailable?: number;
 }
 
 export interface HfDownloadResult {
@@ -57,8 +94,25 @@ export interface HfDownloadResult {
   document: DocumentRecord;
   artifact: ArtifactRecord;
   deduplicated: boolean;
+  exportedPath: string;
   durationMs: number;
   previewText: string;
+}
+
+export interface HfBundleDownloadResult {
+  repoId: string;
+  exportFolder: string;
+  manifestPath: string;
+  totalDownloaded: number;
+  totalBytes: number;
+  files: Array<{
+    filePath: string;
+    exportedPath: string;
+    documentId: string;
+    artifactId: string;
+    sizeBytes: number;
+    sha256: string;
+  }>;
 }
 
 interface RawHfDatasetItem {
@@ -111,6 +165,19 @@ export function extractLicenseFromTags(tags: string[] = []): string | null {
   return null;
 }
 
+export function isTrainingDataFile(filePath: string): boolean {
+  const base = path.posix.basename(filePath).toLowerCase();
+  if (base.startsWith(".") || META_FILENAMES.has(base)) {
+    return false;
+  }
+  const ext = path.posix.extname(base);
+  return DATA_FILE_EXTS.has(ext);
+}
+
+export function sanitizeDatasetFolderName(repoId: string): string {
+  return repoId.replace(/\//g, "__").replace(/[^a-zA-Z0-9._-]/g, "_");
+}
+
 function encodeRepoPath(filePath: string): string {
   return filePath
     .split("/")
@@ -160,19 +227,40 @@ function inferMimeType(filePath: string, contentType: string): string {
   }
 }
 
+function formatCellValue(value: unknown): string {
+  if (value === null || value === undefined) return "—";
+  if (typeof value === "string") {
+    return value.length > 180 ? `${value.slice(0, 180)}…` : value;
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  try {
+    const serialized = JSON.stringify(value);
+    return serialized.length > 180 ? `${serialized.slice(0, 180)}…` : serialized;
+  } catch {
+    return String(value);
+  }
+}
+
 export class HuggingFaceService {
   private readonly getToken: () => string;
+  private readonly getExportDir: () => string;
 
   public constructor(
     private readonly db: BavaDatabase,
     private readonly fileStore: FileStore,
     private readonly apiClient: ApiGatewayClient = new ApiGatewayClient(),
     tokenProvider: string | (() => string) = appConfig.hfToken,
+    exportDirProvider?: () => string,
   ) {
     this.getToken =
       typeof tokenProvider === "function"
         ? tokenProvider
         : () => tokenProvider;
+    this.getExportDir =
+      exportDirProvider ??
+      (() => path.join(this.fileStore.rootDir, "exports", "datasets"));
   }
 
   private buildHeaders(): Record<string, string> {
@@ -218,7 +306,8 @@ export class HuggingFaceService {
         const tags = Array.isArray(item.tags) ? item.tags : [];
         return {
           id,
-          author: item.author ?? (id.includes("/") ? id.split("/")[0] : "community"),
+          author:
+            item.author ?? (id.includes("/") ? id.split("/")[0] : "community"),
           downloads: Number(item.downloads ?? 0),
           likes: Number(item.likes ?? 0),
           lastModified: item.lastModified ?? null,
@@ -252,13 +341,24 @@ export class HuggingFaceService {
     const tags = Array.isArray(meta.tags) ? meta.tags : [];
     const files: HfDatasetFile[] = (Array.isArray(treeEntries) ? treeEntries : [])
       .filter((entry) => entry.type === "file" && typeof entry.path === "string")
-      .map((entry) => ({
-        path: entry.path!,
-        size: Number(entry.lfs?.size ?? entry.size ?? 0),
-        oid: entry.lfs?.oid ?? entry.oid ?? null,
-        lfs: Boolean(entry.lfs),
-      }))
-      .sort((a, b) => a.path.localeCompare(b.path));
+      .map((entry) => {
+        const entryPath = entry.path!;
+        return {
+          path: entryPath,
+          size: Number(entry.lfs?.size ?? entry.size ?? 0),
+          oid: entry.lfs?.oid ?? entry.oid ?? null,
+          lfs: Boolean(entry.lfs),
+          isDataFile: isTrainingDataFile(entryPath),
+        };
+      })
+      .sort((a, b) => {
+        if (a.isDataFile !== b.isDataFile) {
+          return a.isDataFile ? -1 : 1;
+        }
+        return a.path.localeCompare(b.path);
+      });
+
+    const dataFiles = files.filter((f) => f.isDataFile);
 
     return {
       id: repoId,
@@ -274,6 +374,60 @@ export class HuggingFaceService {
       url: `${HF_BASE_URL}/datasets/${repoId}`,
       readme: readme.slice(0, 64_000),
       files,
+      dataFilesCount: dataFiles.length,
+      dataFilesTotalBytes: dataFiles.reduce((sum, f) => sum + f.size, 0),
+    };
+  }
+
+  /**
+   * Fetches the first sample rows & column names from Hugging Face Datasets Server
+   * BEFORE downloading any files, so the user immediately sees what is inside.
+   */
+  public async getDatasetPreview(rawRepoId: string): Promise<HfDatasetPreview> {
+    const repoId = validateHfRepoId(rawRepoId);
+    const headers = this.buildHeaders();
+
+    const splitsUrl = `${HF_DATASETS_SERVER}/splits?dataset=${encodeURIComponent(repoId)}`;
+    const splitsPayload = await this.apiClient.getJson<{
+      splits?: Array<{ config?: string; split?: string }>;
+    }>(splitsUrl, { headers, timeoutMs: 12_000 });
+
+    const firstSplit = splitsPayload.splits?.[0];
+    if (!firstSplit?.config || !firstSplit?.split) {
+      throw new Error("No previewable rows available for this dataset.");
+    }
+
+    const rowsUrl = `${HF_DATASETS_SERVER}/first-rows?dataset=${encodeURIComponent(
+      repoId,
+    )}&config=${encodeURIComponent(firstSplit.config)}&split=${encodeURIComponent(
+      firstSplit.split,
+    )}`;
+
+    const rowsPayload = await this.apiClient.getJson<{
+      features?: Array<{ name?: string }>;
+      rows?: Array<{ row?: Record<string, unknown> }>;
+    }>(rowsUrl, { headers, timeoutMs: 15_000, maxBytes: 4 * 1024 * 1024 });
+
+    const columns = (rowsPayload.features ?? [])
+      .map((f) => f.name)
+      .filter((name): name is string => typeof name === "string")
+      .slice(0, 12);
+
+    const rows = (rowsPayload.rows ?? []).slice(0, 8).map((entry) => {
+      const record = entry.row ?? {};
+      const formatted: Record<string, string> = {};
+      for (const col of columns) {
+        formatted[col] = formatCellValue(record[col]);
+      }
+      return formatted;
+    });
+
+    return {
+      repoId,
+      config: firstSplit.config,
+      split: firstSplit.split,
+      columns,
+      rows,
     };
   }
 
@@ -295,6 +449,7 @@ export class HuggingFaceService {
     });
 
     try {
+      await this.fileStore.ensureDirectories();
       const headers = this.buildHeaders();
       const meta = await this.apiClient
         .getJson<RawHfDatasetItem>(`${HF_BASE_URL}/api/datasets/${repoId}`, {
@@ -308,21 +463,50 @@ export class HuggingFaceService {
       const commitSha = meta.sha ?? "main";
 
       const downloadUrl = `${HF_BASE_URL}/datasets/${repoId}/resolve/main/${encodeRepoPath(filePath)}`;
-      const downloaded = await this.apiClient.downloadBinary(downloadUrl, {
-        headers,
-        maxBytes: appConfig.maxDatasetDownloadBytes,
-      });
-
       const ext = path.extname(filePath).replace(/^\./, "") || "bin";
-      const savedRaw = await this.fileStore.saveRawArtifact(
+      const tempDest = resolveSafePath(
+        this.fileStore.rootDir,
+        "raw",
         "datasets",
-        ext,
-        downloaded.body,
+        `.tmp-${task.id}.${ext}`,
       );
 
-      const previewText = isTextPreviewable(filePath)
-        ? downloaded.body.subarray(0, 8192).toString("utf8")
-        : `Binary dataset file (${filePath}, ${savedRaw.sizeBytes} bytes). Original preserved at ${savedRaw.relativePath}.`;
+      const streamed = await safeFetchToFile(downloadUrl, tempDest, {
+        headers,
+        maxBytes: appConfig.maxDatasetDownloadBytes,
+        timeoutMs: 180_000,
+      });
+
+      const rawRelativePath = path.posix.join(
+        "raw",
+        "datasets",
+        `${streamed.sha256}.${ext}`,
+      );
+      const finalRawAbs = resolveSafePath(
+        this.fileStore.rootDir,
+        rawRelativePath,
+      );
+      const deduplicated = existsSync(finalRawAbs);
+      if (deduplicated) {
+        await unlink(tempDest).catch(() => undefined);
+      } else {
+        await rename(tempDest, finalRawAbs);
+      }
+
+      // Also export into an organized, human-readable dataset folder
+      const datasetFolder = path.join(
+        this.getExportDir(),
+        sanitizeDatasetFolderName(repoId),
+      );
+      const exportedPath = resolveSafePath(datasetFolder, filePath);
+      await mkdir(path.dirname(exportedPath), { recursive: true });
+      await copyFile(finalRawAbs, exportedPath);
+
+      let previewText = `Binary dataset file (${filePath}, ${streamed.sizeBytes} bytes).\nExported to: ${exportedPath}`;
+      if (isTextPreviewable(filePath)) {
+        const snippetBuf = await readFile(finalRawAbs);
+        previewText = snippetBuf.subarray(0, 8192).toString("utf8");
+      }
 
       const title = `${repoId} :: ${filePath}`;
       const markdown = [
@@ -331,10 +515,11 @@ export class HuggingFaceService {
         `- **Source:** Hugging Face Datasets`,
         `- **Repository:** ${HF_BASE_URL}/datasets/${repoId}`,
         `- **File:** \`${filePath}\``,
+        `- **Exported Folder Path:** \`${exportedPath}\``,
         `- **Revision SHA:** \`${commitSha}\``,
         `- **License:** ${license ?? "unspecified"}`,
-        `- **Size:** ${savedRaw.sizeBytes} bytes`,
-        `- **SHA-256:** \`${savedRaw.sha256}\``,
+        `- **Size:** ${streamed.sizeBytes} bytes`,
+        `- **SHA-256:** \`${streamed.sha256}\``,
         "",
         "## Preview",
         "",
@@ -350,11 +535,13 @@ export class HuggingFaceService {
         url: downloadUrl,
         canonicalUrl: `${HF_BASE_URL}/datasets/${repoId}/blob/main/${filePath}`,
         title,
-        authors: [meta.author ?? (repoId.includes("/") ? repoId.split("/")[0] : "community")],
+        authors: [
+          meta.author ?? (repoId.includes("/") ? repoId.split("/")[0] : "community"),
+        ],
         publishedAt: meta.lastModified ?? null,
         license,
         verificationStatus: "verified",
-        summary: `Hugging Face dataset file from ${repoId} (${license ?? "unspecified license"}).`,
+        summary: `Hugging Face dataset file from ${repoId} (${license ?? "unspecified license"}). Saved to ${exportedPath}`,
         sectionsCount: sections.length,
       });
 
@@ -364,15 +551,15 @@ export class HuggingFaceService {
         sections,
       );
 
-      const mimeType = inferMimeType(filePath, downloaded.contentType);
+      const mimeType = inferMimeType(filePath, streamed.contentType);
       const artifact = this.db.addArtifact({
         documentId: doc.id,
-        rawPath: savedRaw.relativePath,
+        rawPath: rawRelativePath,
         extractedPath: savedExtracted.markdownRelativePath,
         sectionsPath: savedExtracted.sectionsRelativePath,
         mimeType,
-        sizeBytes: savedRaw.sizeBytes,
-        sha256: savedRaw.sha256,
+        sizeBytes: streamed.sizeBytes,
+        sha256: streamed.sha256,
       });
 
       this.db.addVerification({
@@ -383,10 +570,11 @@ export class HuggingFaceService {
         details: {
           repoId,
           filePath,
+          exportedPath,
           commitSha,
           license,
-          sha256: savedRaw.sha256,
-          sizeBytes: savedRaw.sizeBytes,
+          sha256: streamed.sha256,
+          sizeBytes: streamed.sizeBytes,
         },
       });
 
@@ -405,8 +593,9 @@ export class HuggingFaceService {
           documentId: doc.id,
           repoId,
           filePath,
-          sizeBytes: savedRaw.sizeBytes,
-          deduplicated: savedRaw.existed,
+          exportedPath,
+          sizeBytes: streamed.sizeBytes,
+          deduplicated,
           durationMs,
         },
       });
@@ -416,11 +605,12 @@ export class HuggingFaceService {
         module: "huggingface",
         repoId,
         filePath,
+        exportedPath,
         commitSha,
         license,
-        sha256: savedRaw.sha256,
-        sizeBytes: savedRaw.sizeBytes,
-        deduplicated: savedRaw.existed,
+        sha256: streamed.sha256,
+        sizeBytes: streamed.sizeBytes,
+        deduplicated,
         durationMs,
         completedAt: new Date().toISOString(),
       });
@@ -431,7 +621,8 @@ export class HuggingFaceService {
         filePath,
         document: doc,
         artifact,
-        deduplicated: savedRaw.existed,
+        deduplicated,
+        exportedPath,
         durationMs,
         previewText,
       };
@@ -444,5 +635,90 @@ export class HuggingFaceService {
       });
       throw error;
     }
+  }
+
+  /**
+   * Downloads all training DATA files (or selected paths) of a dataset into
+   * one cleanly named folder `<exportDir>/<author>__<dataset>/` along with
+   * README.md and DATASET_INFO.json provenance manifest.
+   */
+  public async downloadDatasetBundle(input: {
+    repoId: string;
+    filePaths?: string[];
+  }): Promise<HfBundleDownloadResult> {
+    const repoId = validateHfRepoId(input.repoId);
+    const detail = await this.getDatasetDetail(repoId);
+
+    const targetFiles =
+      input.filePaths && input.filePaths.length > 0
+        ? input.filePaths.map((p) => validateHfFilePath(p))
+        : detail.files.filter((f) => f.isDataFile).map((f) => f.path);
+
+    if (targetFiles.length === 0) {
+      throw new Error(
+        "No training data files (.parquet, .jsonl, .csv, .json) found in this dataset.",
+      );
+    }
+
+    const exportFolder = path.join(
+      this.getExportDir(),
+      sanitizeDatasetFolderName(repoId),
+    );
+    await mkdir(exportFolder, { recursive: true });
+
+    if (detail.readme) {
+      await writeFile(
+        path.join(exportFolder, "README.md"),
+        detail.readme,
+        "utf8",
+      );
+    }
+
+    const downloadedFiles: HfBundleDownloadResult["files"] = [];
+    let totalBytes = 0;
+
+    for (const filePath of targetFiles) {
+      const result = await this.downloadDatasetFile({ repoId, filePath });
+      totalBytes += result.artifact.sizeBytes;
+      downloadedFiles.push({
+        filePath,
+        exportedPath: result.exportedPath,
+        documentId: result.document.id,
+        artifactId: result.artifact.id,
+        sizeBytes: result.artifact.sizeBytes,
+        sha256: result.artifact.sha256,
+      });
+    }
+
+    const manifestPath = path.join(exportFolder, "DATASET_INFO.json");
+    await writeFile(
+      manifestPath,
+      JSON.stringify(
+        {
+          repoId,
+          source: "huggingface",
+          url: detail.url,
+          author: detail.author,
+          license: detail.license ?? "unspecified",
+          revisionSha: detail.sha,
+          downloadedAt: new Date().toISOString(),
+          totalFiles: downloadedFiles.length,
+          totalBytes,
+          files: downloadedFiles,
+        },
+        null,
+        2,
+      ),
+      "utf8",
+    );
+
+    return {
+      repoId,
+      exportFolder,
+      manifestPath,
+      totalDownloaded: downloadedFiles.length,
+      totalBytes,
+      files: downloadedFiles,
+    };
   }
 }

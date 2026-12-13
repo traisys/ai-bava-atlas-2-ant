@@ -26,8 +26,21 @@ artifactsRouter.get("/:id/raw", async (req, res) => {
     res.setHeader("Content-Type", artifact.mimeType);
     res.setHeader("X-Content-Type-Options", "nosniff");
 
+    const wantsDownload = req.query.download === "1";
+    if (wantsDownload) {
+      const requestedName =
+        typeof req.query.filename === "string" ? req.query.filename : "";
+      const safeFilename =
+        requestedName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) ||
+        `${artifact.sha256.slice(0, 12)}.bin`;
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${safeFilename}"`,
+      );
+    }
+
     // Isolate untrusted HTML originals so embedded scripts cannot execute
-    if (artifact.mimeType.includes("text/html")) {
+    if (!wantsDownload && artifact.mimeType.includes("text/html")) {
       res.setHeader(
         "Content-Security-Policy",
         "sandbox; default-src 'none'; img-src https: data:; style-src 'unsafe-inline';",

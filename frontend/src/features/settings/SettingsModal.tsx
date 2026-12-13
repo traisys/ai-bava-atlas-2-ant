@@ -50,6 +50,7 @@ export default function SettingsModal({
 
   // Hugging Face form
   const [hfToken, setHfToken] = useState("");
+  const [hfExportDir, setHfExportDir] = useState("");
   const [savingHf, setSavingHf] = useState(false);
   const [testingHf, setTestingHf] = useState(false);
   const [hfTestResult, setHfTestResult] = useState<ConnectionTestDto | null>(
@@ -92,6 +93,7 @@ export default function SettingsModal({
         setAiTimeout(String(data.aiConnector.timeoutMs));
         setAiKey("");
         setHfToken("");
+        setHfExportDir(data.huggingFace.exportDir ?? "");
       })
       .catch((err) => {
         setError(
@@ -163,17 +165,20 @@ export default function SettingsModal({
     setNotice("");
     try {
       const updated = await saveHuggingFaceSettings(
-        clearToken ? { clearToken: true } : { token: hfToken },
+        clearToken
+          ? { clearToken: true, exportDir: hfExportDir }
+          : { token: hfToken.trim() || undefined, exportDir: hfExportDir },
       );
       setSettings((prev) => ({ ...updated, limits: prev?.limits }));
       setHfToken("");
+      setHfExportDir(updated.huggingFace.exportDir ?? "");
       setNotice(
         clearToken
-          ? "Hugging Face token cleared (public API active)."
-          : "Hugging Face token saved locally.",
+          ? "Hugging Face token cleared and export folder saved."
+          : "Hugging Face settings saved locally.",
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save HF token.");
+      setError(err instanceof Error ? err.message : "Failed to save HF settings.");
     } finally {
       setSavingHf(false);
     }
@@ -447,6 +452,16 @@ export default function SettingsModal({
                   </button>
                 </div>
 
+                <label className="field">
+                  <span>Datasets Export Folder (each dataset saved into its own named subfolder)</span>
+                  <input
+                    type="text"
+                    value={hfExportDir}
+                    onChange={(event) => setHfExportDir(event.target.value)}
+                    placeholder="e.g. D:\Datasets\BavaVita"
+                  />
+                </label>
+
                 <div className="settings-row">
                   <input
                     type="password"
@@ -462,10 +477,10 @@ export default function SettingsModal({
                   <button
                     type="button"
                     className="compact-btn"
-                    disabled={savingHf || !hfToken.trim()}
+                    disabled={savingHf}
                     onClick={() => void handleSaveHf(false)}
                   >
-                    Save Token
+                    Save HF Settings
                   </button>
                   {settings?.huggingFace.hasToken ? (
                     <button
@@ -474,7 +489,7 @@ export default function SettingsModal({
                       disabled={savingHf}
                       onClick={() => void handleSaveHf(true)}
                     >
-                      Clear
+                      Clear Token
                     </button>
                   ) : null}
                 </div>

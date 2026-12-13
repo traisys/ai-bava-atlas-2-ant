@@ -1426,6 +1426,58 @@ button.viewer-doc-item.active {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
+}
+
+.split-pane-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.split-section-select {
+  max-width: 240px;
+  min-width: 0;
+}
+
+.binary-artifact-card {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-height: 220px;
+  padding: 20px;
+  border: 1px dashed var(--color-control-border);
+  border-radius: var(--radius);
+  background-color: var(--color-accent-tint-soft);
+}
+
+.download-link-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-accent);
+  color: var(--color-on-accent);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.download-link-btn:hover {
+  filter: brightness(0.94);
+  text-decoration: none;
+}
+
+.download-link-btn.primary-download {
+  height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
 }
 
 .raw-preview-frame {

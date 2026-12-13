@@ -115,7 +115,7 @@ export function loadConfig(): AppConfig {
     hfToken: (process.env.HF_TOKEN ?? "").trim(),
     maxDatasetDownloadBytes: parsePositiveInt(
       process.env.MAX_DATASET_DOWNLOAD_BYTES,
-      100 * 1024 * 1024,
+      500 * 1024 * 1024,
     ),
   };
 }

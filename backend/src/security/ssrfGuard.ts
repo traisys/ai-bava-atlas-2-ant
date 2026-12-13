@@ -1,5 +1,9 @@
+import crypto from "node:crypto";
 import dns from "node:dns/promises";
+import { createWriteStream } from "node:fs";
+import { mkdir, unlink } from "node:fs/promises";
 import net from "node:net";
+import path from "node:path";
 import type { BrowserContext } from "playwright";
 
 export class SsrfBlockedError extends Error {
@@ -287,6 +291,189 @@ export async function safeFetch(
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  throw new SsrfBlockedError(initialUrl, "Redirect limit exceeded");
+}
+
+export interface SafeStreamDownloadResult {
+  finalUrl: string;
+  status: number;
+  contentType: string;
+  sizeBytes: number;
+  sha256: string;
+}
+
+/**
+ * Streams a remote HTTP/HTTPS resource directly to a local file while
+ * enforcing SSRF validation on every redirect, strict maxBytes limit,
+ * and computing SHA-256 on the fly (minimal RAM usage for large datasets).
+ */
+export async function safeFetchToFile(
+  initialUrl: string,
+  destPath: string,
+  options: SafeFetchOptions = {},
+): Promise<SafeStreamDownloadResult> {
+  const maxRedirects = options.maxRedirects ?? 6;
+  const timeoutMs = options.timeoutMs ?? 120_000;
+  const maxBytes = options.maxBytes ?? 500 * 1024 * 1024;
+
+  let currentUrl = initialUrl;
+
+  for (let redirectCount = 0; redirectCount <= maxRedirects; redirectCount += 1) {
+    await validateSafeUrl(currentUrl);
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const response = await fetch(currentUrl, {
+        method: "GET",
+        headers: options.headers,
+        redirect: "manual",
+        signal: controller.signal,
+      });
+
+      if (
+        response.status >= 300 &&
+        response.status < 400 &&
+        response.headers.get("location")
+      ) {
+        if (redirectCount === maxRedirects) {
+          throw new SsrfBlockedError(currentUrl, "Too many HTTP redirects");
+        }
+        currentUrl = new URL(
+          response.headers.get("location")!,
+          currentUrl,
+        ).toString();
+        continue;
+      }
+
+      if (response.status >= 400) {
+        throw new Error(`Remote server returned HTTP ${response.status}`);
+      }
+
+      const contentLengthHeader = response.headers.get("content-length");
+      if (contentLengthHeader) {
+        const declaredSize = Number(contentLengthHeader);
+        if (Number.isFinite(declaredSize) && declaredSize > maxBytes) {
+          throw new Error(
+            `File size (${Math.round(declaredSize / (1024 * 1024))} MB) exceeds download limit (${Math.round(maxBytes / (1024 * 1024))} MB)`,
+          );
+        }
+      }
+
+      await mkdir(path.dirname(destPath), { recursive: true });
+      const hash = crypto.createHash("sha256");
+      const out = createWriteStream(destPath);
+      let totalSize = 0;
+
+      try {
+        if (response.body) {
+          const reader = response.body.getReader();
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              totalSize += value.byteLength;
+              if (totalSize > maxBytes) {
+                await reader.cancel();
+                throw new Error(
+                  `Stream exceeded download limit of ${Math.round(maxBytes / (1024 * 1024))} MB`,
+                );
+              }
+              hash.update(value);
+              if (!out.write(value)) {
+                await new Promise<void>((resolve) => out.once("drain", resolve));
+              }
+            }
+          }
+        }
+        await new Promise<void>((resolve, reject) => {
+          out.on("error", reject);
+          out.end(() => resolve());
+        });
+      } catch (streamErr) {
+        out.destroy();
+        await unlink(destPath).catch(() => undefined);
+        throw streamErr;
+      }
+
+      return {
+        finalUrl: currentUrl,
+        status: response.status,
+        contentType: response.headers.get("content-type") ?? "",
+        sizeBytes: totalSize,
+        sha256: hash.digest("hex"),
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  throw new SsrfBlockedError(initialUrl, "Redirect limit exceeded");
+}
+
+export interface SafeStreamResponse {
+  finalUrl: string;
+  status: number;
+  contentType: string;
+  contentLength: string | null;
+  body: ReadableStream<Uint8Array>;
+}
+
+/**
+ * Opens an SSRF-checked streaming HTTP response (following redirects manually)
+ * suitable for piping directly to the browser without buffering or writing to disk.
+ */
+export async function safeFetchStream(
+  initialUrl: string,
+  options: {
+    headers?: Record<string, string>;
+    signal?: AbortSignal;
+    maxRedirects?: number;
+  } = {},
+): Promise<SafeStreamResponse> {
+  const maxRedirects = options.maxRedirects ?? 6;
+  let currentUrl = initialUrl;
+
+  for (let redirectCount = 0; redirectCount <= maxRedirects; redirectCount += 1) {
+    await validateSafeUrl(currentUrl);
+
+    const response = await fetch(currentUrl, {
+      method: "GET",
+      headers: options.headers,
+      redirect: "manual",
+      signal: options.signal,
+    });
+
+    if (
+      response.status >= 300 &&
+      response.status < 400 &&
+      response.headers.get("location")
+    ) {
+      if (redirectCount === maxRedirects) {
+        throw new SsrfBlockedError(currentUrl, "Too many HTTP redirects");
+      }
+      currentUrl = new URL(
+        response.headers.get("location")!,
+        currentUrl,
+      ).toString();
+      continue;
+    }
+
+    if (response.status >= 400 || !response.body) {
+      throw new Error(`Remote server returned HTTP ${response.status}`);
+    }
+
+    return {
+      finalUrl: currentUrl,
+      status: response.status,
+      contentType:
+        response.headers.get("content-type") ?? "application/octet-stream",
+      contentLength: response.headers.get("content-length"),
+      body: response.body,
+    };
   }
 
   throw new SsrfBlockedError(initialUrl, "Redirect limit exceeded");

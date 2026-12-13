@@ -25,6 +25,7 @@ export interface SettingsResponseDto {
   huggingFace: {
     hasToken: boolean;
     maskedToken: string;
+    exportDir?: string;
   };
   externalApis: PublicExternalApiDto[];
   limits?: {
@@ -82,6 +83,7 @@ export async function saveAiConnectorSettings(payload: {
 export async function saveHuggingFaceSettings(payload: {
   token?: string;
   clearToken?: boolean;
+  exportDir?: string;
 }): Promise<SettingsResponseDto> {
   const response = await fetch(`${getApiBaseUrl()}/api/settings/huggingface`, {
     method: "POST",

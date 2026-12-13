@@ -11,12 +11,14 @@
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",
+    "archiver": "^8.0.0",
     "express": "^4.21.1",
     "linkedom": "^0.18.15",
     "playwright": "^1.53.1",
     "turndown": "^7.2.5"
   },
   "devDependencies": {
+    "@types/archiver": "^8.0.0",
     "@types/express": "^5.0.0",
     "@types/node": "^22.8.7",
     "@types/turndown": "^5.0.6",

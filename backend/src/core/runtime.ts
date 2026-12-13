@@ -34,6 +34,7 @@ export function getBavaCore(): BavaCoreRuntime {
       fileStore,
       apiGateway,
       () => settings.getHuggingFaceToken(),
+      () => settings.getDatasetsExportDir(),
     );
 
     singleton = {
