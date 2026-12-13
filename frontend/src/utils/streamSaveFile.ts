@@ -51,10 +51,19 @@ async function readErrorMessage(response: Response): Promise<string> {
 export async function streamSaveFile(options: {
   url: string;
   suggestedName: string;
+  method?: "GET" | "POST";
+  body?: string;
+  contentType?: string;
   signal?: AbortSignal;
   onProgress?: (bytesWritten: number) => void;
 }): Promise<StreamSaveResult> {
   const win = window as WindowWithFilePicker;
+  const fetchHeaders: Record<string, string> = {
+    ...getAuthHeaders(),
+  };
+  if (options.contentType) {
+    fetchHeaders["Content-Type"] = options.contentType;
+  }
 
   if (typeof win.showSaveFilePicker === "function") {
     let handle: FileSystemFileHandleLike;
@@ -74,8 +83,9 @@ export async function streamSaveFile(options: {
     }
 
     const response = await fetch(options.url, {
-      method: "GET",
-      headers: { ...getAuthHeaders() },
+      method: options.method ?? "GET",
+      headers: fetchHeaders,
+      body: options.body,
       signal: options.signal,
     });
 
@@ -119,8 +129,9 @@ export async function streamSaveFile(options: {
 
   // Fallback for browsers without File System Access API (e.g. Firefox/Safari)
   const response = await fetch(options.url, {
-    method: "GET",
-    headers: { ...getAuthHeaders() },
+    method: options.method ?? "GET",
+    headers: fetchHeaders,
+    body: options.body,
     signal: options.signal,
   });
 

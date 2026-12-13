@@ -5,12 +5,12 @@ import {
   getApiBaseUrl,
   type BackendHealthStatus,
 } from "./api/config";
-import ModulePlaceholder from "./components/ModulePlaceholder";
 import TasksLogsPanel from "./features/core/TasksLogsPanel";
 import FreeSearchModule from "./features/freeSearch/FreeSearchModule";
 import HuggingFaceModule from "./features/huggingface/HuggingFaceModule";
 import OtherJobPortals from "./features/jobPortals/OtherJobPortals";
 import JobsCzModule from "./features/jobscz/JobsCzModule";
+import ScienceModule from "./features/science/ScienceModule";
 import SettingsModal from "./features/settings/SettingsModal";
 import SrealitySearchTab from "./features/sreality/SrealitySearchTab";
 import DocumentViewerPanel from "./features/viewer/DocumentViewerPanel";
@@ -72,9 +72,9 @@ const NAV_ITEMS: NavItem[] = [
     id: "science",
     label: "Science & Medicine",
     description:
-      "Europe PMC, PubMed, OpenAlex & Crossref acquisition with DOI/retraction verification (Experiment 001).",
-    badge: "Stage 4",
-    badgeTone: "planned",
+      "Europe PMC, PubMed Central & PubMed — search open-access clinical papers, verify DOI & retractions, and export clean ZIP + JSONL corpora.",
+    badge: "Live",
+    badgeTone: "live",
     group: "upcoming",
   },
   {
@@ -321,17 +321,7 @@ function App(): JSX.Element {
           {activeModule === "portals" ? <OtherJobPortals /> : null}
 
           {activeModule === "science" ? (
-            <ModulePlaceholder
-              title="Science & Medicine Acquisition (Experiment 001)"
-              stage="Next · Stage 4"
-              summary="Dedicated acquisition and verification workflow for open-access scientific publications."
-              highlights={[
-                "Search Europe PMC, PubMed, and OpenAlex with quota tracking and zero paid-API drift.",
-                "Automatic DOI verification via Crossref and retraction status checks via OpenAlex / Retraction Watch.",
-                "Structured JATS XML & PDF extraction into clean Markdown sections for Progressive Disclosure.",
-                "AI-connector triage & private summarization + JSONL / Markdown dataset export for BavaVita.",
-              ]}
-            />
+            <ScienceModule onDocumentsSaved={() => void refreshHealth()} />
           ) : null}
 
           {activeModule === "huggingface" ? (

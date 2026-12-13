@@ -2,6 +2,7 @@ import { UniversalAcquisitionService } from "../acquisition/UniversalAcquisition
 import { AiConnectorClient } from "../gateway/ai/AiConnectorClient";
 import { ApiGatewayClient } from "../gateway/api/ApiGatewayClient";
 import { HuggingFaceService } from "../gateway/huggingface/HuggingFaceService";
+import { ScienceService } from "../gateway/science/ScienceService";
 import { BavaDatabase } from "../storage/database";
 import { FileStore } from "../storage/fileStore";
 import { SettingsStore } from "../storage/settingsStore";
@@ -14,6 +15,7 @@ export interface BavaCoreRuntime {
   apiGateway: ApiGatewayClient;
   acquisition: UniversalAcquisitionService;
   huggingFace: HuggingFaceService;
+  science: ScienceService;
   initialize: () => Promise<void>;
 }
 
@@ -36,6 +38,7 @@ export function getBavaCore(): BavaCoreRuntime {
       () => settings.getHuggingFaceToken(),
       () => settings.getDatasetsExportDir(),
     );
+    const science = new ScienceService(database, fileStore, apiGateway);
 
     singleton = {
       database,
@@ -45,6 +48,7 @@ export function getBavaCore(): BavaCoreRuntime {
       apiGateway,
       acquisition,
       huggingFace,
+      science,
       initialize: async () => {
         await fileStore.ensureDirectories();
       },
