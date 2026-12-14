@@ -180,8 +180,10 @@ function App(): JSX.Element {
     setSidebarOpen(false);
   };
 
+  const isDesktop = Boolean(window.__BAVA_ATLAS_DESKTOP__?.isDesktop);
+
   return (
-    <div className="atlas-shell">
+    <div className={isDesktop ? "atlas-shell desktop-mode" : "atlas-shell"}>
       {sidebarOpen ? (
         <button
           type="button"
@@ -237,6 +239,18 @@ function App(): JSX.Element {
         </nav>
 
         <div className="sidebar-footer">
+          {isDesktop ? (
+            <button
+              type="button"
+              className="settings-trigger"
+              onClick={() => void window.__BAVA_ATLAS_DESKTOP__?.openStorageFolder()}
+              title="Open local storage folder in File Explorer"
+            >
+              <span aria-hidden="true">📁</span>
+              <span>Storage Folder</span>
+            </button>
+          ) : null}
+
           <button
             type="button"
             className="settings-trigger"

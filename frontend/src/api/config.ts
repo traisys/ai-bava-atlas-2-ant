@@ -4,6 +4,20 @@ declare global {
       apiBaseUrl?: string;
       apiToken?: string;
     };
+    __BAVA_ATLAS_DESKTOP__?: {
+      isDesktop: boolean;
+      openStorageFolder: () => Promise<void>;
+      openDataFolder: () => Promise<void>;
+      openExternal: (url: string) => Promise<void>;
+      getDesktopInfo: () => Promise<{
+        version: string;
+        isPortable: boolean;
+        isPackaged: boolean;
+        apiBaseUrl: string;
+        storageDir: string;
+        dataDir: string;
+      }>;
+    };
   }
 }
 

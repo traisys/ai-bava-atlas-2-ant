@@ -1,0 +1,59 @@
+appId: com.bavaagents.bavaatlas
+productName: BavaAtlas
+copyright: Copyright © 2026 AI BavaAgents
+
+directories:
+  output: release
+
+asar: true
+asarUnpack:
+  - node_modules/playwright/**
+  - node_modules/playwright-core/**
+
+files:
+  - electron/dist/**/*
+  - electron/assets/**/*
+  - backend/dist/**/*
+  - package.json
+  - "!**/*.map"
+  - "!**/*.ts"
+  - "!frontend/**"
+  - "!backend/src/**"
+  - "!backend/tests/**"
+  - "!storage/**"
+  - "!data/**"
+  - "!docs/**"
+  - "!workers/**"
+  - "!release/**"
+
+extraResources:
+  - from: frontend/dist
+    to: frontend-dist
+  - from: workers
+    to: workers
+  - from: electron/assets
+    to: assets
+
+win:
+  icon: electron/assets/icon.ico
+  target:
+    - target: portable
+      arch:
+        - x64
+    - target: nsis
+      arch:
+        - x64
+
+portable:
+  artifactName: BavaAtlas-${version}-Portable.exe
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: BavaAtlas
+  installerIcon: electron/assets/icon.ico
+  uninstallerIcon: electron/assets/icon.ico
+  installerHeaderIcon: electron/assets/icon.ico
+  artifactName: BavaAtlas-${version}-Setup.exe

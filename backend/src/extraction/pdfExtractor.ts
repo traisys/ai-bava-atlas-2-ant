@@ -21,6 +21,11 @@ export interface PdfExtractionResult {
 }
 
 function resolveWorkerScriptPath(): string {
+  const envWorker = process.env.PDF_WORKER_SCRIPT?.trim();
+  if (envWorker && existsSync(envWorker)) {
+    return path.resolve(envWorker);
+  }
+
   const candidates = [
     path.resolve(__dirname, "../../../workers/pdf_extractor/extract_pdf.py"),
     path.resolve(__dirname, "../../../../workers/pdf_extractor/extract_pdf.py"),
@@ -37,6 +42,24 @@ function resolveWorkerScriptPath(): string {
   return candidates[0];
 }
 
+async function runPdfWorker(workerScript: string, absolutePdfPath: string): Promise<{ stdout: string }> {
+  const execOptions = {
+    timeout: 30_000,
+    maxBuffer: 20 * 1024 * 1024,
+    windowsHide: true,
+  };
+
+  try {
+    return await execFileAsync("python", [workerScript, absolutePdfPath], execOptions);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (process.platform === "win32" && code === "ENOENT") {
+      return await execFileAsync("py", ["-3", workerScript, absolutePdfPath], execOptions);
+    }
+    throw err;
+  }
+}
+
 export async function extractPdfDocument(
   absolutePdfPath: string,
   fallbackTitle: string,
@@ -44,11 +67,7 @@ export async function extractPdfDocument(
   const workerScript = resolveWorkerScriptPath();
 
   try {
-    const { stdout } = await execFileAsync("python", [workerScript, absolutePdfPath], {
-      timeout: 30_000,
-      maxBuffer: 20 * 1024 * 1024,
-      windowsHide: true,
-    });
+    const { stdout } = await runPdfWorker(workerScript, absolutePdfPath);
 
     const parsed = JSON.parse(stdout) as {
       title?: string;

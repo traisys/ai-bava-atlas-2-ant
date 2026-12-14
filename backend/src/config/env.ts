@@ -3,12 +3,16 @@ import path from "node:path";
 
 export interface AppConfig {
   port: number;
+  host: string;
   corsOrigins: string[];
   apiToken: string;
   maxBrowserPages: number;
   browserTimeoutMs: number;
   maxHttpResponseBytes: number;
   storageDir: string;
+  dataDir: string;
+  frontendDistDir: string;
+  playwrightChannel: string;
   aiConnectorUrl: string;
   aiConnectorApiKey: string;
   aiConnectorTimeoutMs: number;
@@ -34,7 +38,8 @@ function findProjectRoot(): string {
 }
 
 function loadDotEnvIfPresent(rootDir: string): void {
-  const envPath = path.join(rootDir, ".env");
+  const explicitEnv = process.env.BAVA_ENV_FILE?.trim();
+  const envPath = explicitEnv ? path.resolve(explicitEnv) : path.join(rootDir, ".env");
   if (!existsSync(envPath)) {
     return;
   }
@@ -92,8 +97,17 @@ export function loadConfig(): AppConfig {
     ? path.resolve(storageDirEnv)
     : path.join(projectRoot, "storage");
 
+  const dataDirEnv = process.env.DATA_DIR?.trim();
+  const dataDir = dataDirEnv
+    ? path.resolve(dataDirEnv)
+    : path.join(projectRoot, "data");
+
+  const frontendDistEnv = process.env.FRONTEND_DIST_DIR?.trim();
+  const frontendDistDir = frontendDistEnv ? path.resolve(frontendDistEnv) : "";
+
   return {
     port: parsePositiveInt(process.env.PORT, 4000),
+    host: (process.env.HOST ?? "127.0.0.1").trim() || "127.0.0.1",
     corsOrigins: corsRaw
       .split(",")
       .map((item) => item.trim())
@@ -106,6 +120,9 @@ export function loadConfig(): AppConfig {
       15 * 1024 * 1024,
     ),
     storageDir,
+    dataDir,
+    frontendDistDir,
+    playwrightChannel: (process.env.PLAYWRIGHT_CHANNEL ?? "").trim(),
     aiConnectorUrl: (process.env.AI_CONNECTOR_URL ?? "").trim(),
     aiConnectorApiKey: (process.env.AI_CONNECTOR_API_KEY ?? "").trim(),
     aiConnectorTimeoutMs: parsePositiveInt(

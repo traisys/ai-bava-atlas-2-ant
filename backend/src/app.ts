@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import express from "express";
 
 import { appConfig } from "./config/env";
@@ -18,8 +20,13 @@ const app = express();
 
 app.use((req, res, next) => {
   const requestOrigin = req.header("origin");
+  const isLoopbackOrigin =
+    typeof requestOrigin === "string" &&
+    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(requestOrigin);
+
   const allowedOrigin =
-    requestOrigin && appConfig.corsOrigins.includes(requestOrigin)
+    requestOrigin &&
+    (appConfig.corsOrigins.includes(requestOrigin) || isLoopbackOrigin)
       ? requestOrigin
       : appConfig.corsOrigins[0] ?? "http://localhost:5173";
 
@@ -49,5 +56,15 @@ app.use("/api/extract-details", jobDetailExtractionRouter);
 app.use("/api/extract-manual-urls", manualUrlExtractionRouter);
 app.use("/api/search-history", searchHistoryRouter);
 app.use("/api/sreality", srealityRouter);
+
+if (
+  appConfig.frontendDistDir &&
+  existsSync(path.join(appConfig.frontendDistDir, "index.html"))
+) {
+  app.use(express.static(appConfig.frontendDistDir));
+  app.get(/^\/(?!api(?:\/|$)).*/, (_req, res) => {
+    res.sendFile(path.join(appConfig.frontendDistDir, "index.html"));
+  });
+}
 
 export default app;

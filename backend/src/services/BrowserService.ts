@@ -90,9 +90,7 @@ export class BrowserService {
 
     let browser: Browser | undefined;
     try {
-      browser = await chromium.launch({
-        headless: true,
-      });
+      browser = await this.launchChromium();
       const context = await browser.newContext();
       if (enableSsrfGuard) {
         await attachPlaywrightSsrfGuard(context);
@@ -125,5 +123,47 @@ export class BrowserService {
     } finally {
       session.release?.();
     }
+  }
+
+  private async launchChromium(): Promise<Browser> {
+    const channelSetting = appConfig.playwrightChannel.toLowerCase();
+
+    // Explicit channel (e.g. "msedge" or "chrome")
+    if (channelSetting && channelSetting !== "auto") {
+      return chromium.launch({
+        headless: true,
+        channel: channelSetting,
+      });
+    }
+
+    // In desktop/portable "auto" mode on Windows, prefer system Edge/Chrome to avoid bundling Chromium.
+    const launchAttempts: Array<{ label: string; channel?: string }> =
+      channelSetting === "auto"
+        ? [
+            { label: "msedge", channel: "msedge" },
+            { label: "chrome", channel: "chrome" },
+            { label: "bundled-chromium" },
+          ]
+        : [
+            { label: "bundled-chromium" },
+            { label: "msedge", channel: "msedge" },
+            { label: "chrome", channel: "chrome" },
+          ];
+
+    let lastError: unknown;
+    for (const attempt of launchAttempts) {
+      try {
+        return await chromium.launch({
+          headless: true,
+          ...(attempt.channel ? { channel: attempt.channel } : {}),
+        });
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    throw lastError instanceof Error
+      ? lastError
+      : new Error("Failed to launch Chromium/Edge/Chrome browser for Playwright.");
   }
 }

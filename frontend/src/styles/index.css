@@ -82,6 +82,27 @@ body {
   min-height: 100vh;
 }
 
+/* Frameless Electron desktop titlebar integration */
+.atlas-shell.desktop-mode .sidebar-brand,
+.atlas-shell.desktop-mode .workspace-header {
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.atlas-shell.desktop-mode .sidebar-brand button,
+.atlas-shell.desktop-mode .sidebar-brand a,
+.atlas-shell.desktop-mode .workspace-header button,
+.atlas-shell.desktop-mode .workspace-header a,
+.atlas-shell.desktop-mode .workspace-header input,
+.atlas-shell.desktop-mode .workspace-header select {
+  -webkit-app-region: no-drag;
+}
+
+.atlas-shell.desktop-mode .workspace-header {
+  padding-top: 16px;
+  padding-right: 156px;
+}
+
 .atlas-sidebar {
   position: sticky;
   top: 0;

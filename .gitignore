@@ -15,8 +15,10 @@ node_modules/
 # production
 /build
 /dist
+/release
 backend/dist/
 frontend/dist/
+electron/dist/
 
 # BavaAtlas local storage and runtime data
 storage/

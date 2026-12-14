@@ -1,7 +1,10 @@
 {
   "name": "bava-atlas",
   "version": "0.1.0",
+  "description": "BavaAtlas — Personal Intelligent Research & Information Acquisition System",
+  "author": "AI BavaAgents",
   "private": true,
+  "main": "electron/dist/main.js",
   "workspaces": [
     "frontend",
     "backend"
@@ -10,10 +13,26 @@
     "dev": "concurrently --raw \"npm run dev --workspace frontend\" \"npm run dev --workspace backend\"",
     "dev:frontend": "npm run dev --workspace frontend",
     "dev:backend": "npm run dev --workspace backend",
-    "check": "npm run typecheck --workspace=frontend && npm run typecheck --workspace=backend",
+    "build:electron": "tsc -p electron/tsconfig.json",
+    "build:all": "npm run build --workspace backend && npm run build --workspace frontend && npm run build:electron",
+    "desktop": "npm run build:all && electron .",
+    "dist:portable": "npm run build:all && electron-builder --win portable",
+    "dist:setup": "npm run build:all && electron-builder --win nsis",
+    "dist:win": "npm run build:all && electron-builder --win portable nsis",
+    "check": "npm run typecheck --workspace=frontend && npm run typecheck --workspace=backend && tsc -p electron/tsconfig.json --noEmit",
     "test": "npm run test --workspace=backend"
   },
+  "dependencies": {
+    "@mozilla/readability": "^0.6.0",
+    "archiver": "^8.0.0",
+    "express": "^4.21.1",
+    "linkedom": "^0.18.15",
+    "playwright": "^1.53.1",
+    "turndown": "^7.2.5"
+  },
   "devDependencies": {
-    "concurrently": "^9.2.1"
+    "concurrently": "^9.2.1",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
   }
 }

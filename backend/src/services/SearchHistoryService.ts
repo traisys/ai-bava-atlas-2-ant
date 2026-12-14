@@ -108,6 +108,11 @@ export class SearchHistoryService {
   }
 
   private resolveHistoryFilePath(): string {
+    const dataDirEnv = process.env.DATA_DIR?.trim();
+    if (dataDirEnv) {
+      return path.join(path.resolve(dataDirEnv), "search-history.json");
+    }
+
     const candidatePaths = [
       path.resolve(__dirname, "../../../data/search-history.json"),
       path.resolve(__dirname, "../../../../data/search-history.json"),
