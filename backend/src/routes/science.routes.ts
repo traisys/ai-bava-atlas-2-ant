@@ -179,13 +179,56 @@ scienceRouter.post("/export-zip", async (req, res) => {
   }
 
   const core = getBavaCore();
-  const task = core.database.createTask({
+  const approvedTaskId =
+    typeof req.body?.approvedTaskId === "string"
+      ? req.body.approvedTaskId.trim()
+      : undefined;
+
+  const guardrail = core.guardrails.evaluateBulkOperation({
     module: "science",
-    type: "export_corpus_zip",
-    query: queryLabel,
-    params: { count: rawArticles.length, skipRetracted },
-    status: "running",
+    operationType: "export_corpus_zip",
+    summary: `Export ${rawArticles.length} scientific articles (${queryLabel})`,
+    estimatedItems: rawArticles.length,
+    approvedTaskId,
+    params: { count: rawArticles.length, query: queryLabel, skipRetracted },
   });
+
+  if (guardrail.decision === "blocked") {
+    res.status(400).json({
+      error: "guardrail_blocked",
+      message: guardrail.reason,
+      limits: guardrail.limits,
+    });
+    return;
+  }
+
+  if (guardrail.decision === "awaiting_approval") {
+    res.status(202).json({
+      status: "awaiting_approval",
+      taskId: guardrail.taskId,
+      reason: guardrail.reason,
+      estimatedItems: guardrail.estimatedItems,
+      limits: guardrail.limits,
+    });
+    return;
+  }
+
+  const task = guardrail.taskId
+    ? (core.database.getTaskById(guardrail.taskId) ??
+        core.database.createTask({
+          module: "science",
+          type: "export_corpus_zip",
+          query: queryLabel,
+          params: { count: rawArticles.length, skipRetracted },
+          status: "running",
+        }))
+    : core.database.createTask({
+        module: "science",
+        type: "export_corpus_zip",
+        query: queryLabel,
+        params: { count: rawArticles.length, skipRetracted },
+        status: "running",
+      });
 
   const startedAt = Date.now();
   try {

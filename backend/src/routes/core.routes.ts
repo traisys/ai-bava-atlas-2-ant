@@ -292,4 +292,77 @@ coreRouter.get("/tasks", (_req, res) => {
   });
 });
 
+coreRouter.get("/guardrails", (_req, res) => {
+  const core = getBavaCore();
+  const pendingApprovals = core.guardrails.listPendingApprovals();
+
+  res.json({
+    limits: core.guardrails.getLimits(),
+    pendingCount: pendingApprovals.length,
+    mcp: {
+      httpEndpoint: "/mcp",
+      protocolVersion: "2025-03-26",
+      tools: [
+        "search_local",
+        "search_scientific",
+        "fetch_and_extract",
+        "verify_source",
+        "get_document_outline",
+        "get_document_section",
+        "export_dataset",
+      ],
+    },
+  });
+});
+
+coreRouter.get("/approvals", (_req, res) => {
+  const core = getBavaCore();
+  const items = core.guardrails.listPendingApprovals();
+
+  res.json({
+    total: items.length,
+    items,
+  });
+});
+
+coreRouter.post("/approvals/:taskId/approve", (req, res) => {
+  const core = getBavaCore();
+  const note =
+    typeof req.body?.note === "string" ? req.body.note.trim() : undefined;
+  const result = core.guardrails.approveTask(req.params.taskId, note);
+
+  if (!result.ok) {
+    res.status(400).json({
+      error: "approval_failed",
+      message: result.error,
+    });
+    return;
+  }
+
+  res.json({
+    approved: true,
+    task: result.task,
+  });
+});
+
+coreRouter.post("/approvals/:taskId/reject", (req, res) => {
+  const core = getBavaCore();
+  const reason =
+    typeof req.body?.reason === "string" ? req.body.reason.trim() : undefined;
+  const result = core.guardrails.rejectTask(req.params.taskId, reason);
+
+  if (!result.ok) {
+    res.status(400).json({
+      error: "rejection_failed",
+      message: result.error,
+    });
+    return;
+  }
+
+  res.json({
+    rejected: true,
+    task: result.task,
+  });
+});
+
 export default coreRouter;

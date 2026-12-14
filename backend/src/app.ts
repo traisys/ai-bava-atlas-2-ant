@@ -3,6 +3,7 @@ import path from "node:path";
 import express from "express";
 
 import { appConfig } from "./config/env";
+import mcpRouter from "./mcp/httpTransport";
 import artifactsRouter from "./routes/artifacts.routes";
 import collectorRouter from "./routes/collector.routes";
 import coreRouter from "./routes/core.routes";
@@ -56,13 +57,14 @@ app.use("/api/extract-details", jobDetailExtractionRouter);
 app.use("/api/extract-manual-urls", manualUrlExtractionRouter);
 app.use("/api/search-history", searchHistoryRouter);
 app.use("/api/sreality", srealityRouter);
+app.use("/mcp", mcpRouter);
 
 if (
   appConfig.frontendDistDir &&
   existsSync(path.join(appConfig.frontendDistDir, "index.html"))
 ) {
   app.use(express.static(appConfig.frontendDistDir));
-  app.get(/^\/(?!api(?:\/|$)).*/, (_req, res) => {
+  app.get(/^\/(?!(?:api|mcp)(?:\/|$)).*/, (_req, res) => {
     res.sendFile(path.join(appConfig.frontendDistDir, "index.html"));
   });
 }
