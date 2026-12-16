@@ -1,4 +1,4 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 
 import {
   acquireUrl,
@@ -13,6 +13,7 @@ import CopyButton from "../../components/CopyButton";
 import { downloadTextFile } from "../../utils/downloadTextFile";
 
 interface FreeSearchModuleProps {
+  initialUrl?: string | null;
   onOpenInViewer: (documentId: string) => void;
   onDocumentSaved?: () => void;
 }
@@ -26,10 +27,17 @@ function formatBytes(bytes: number): string {
 }
 
 export default function FreeSearchModule({
+  initialUrl,
   onOpenInViewer,
   onDocumentSaved,
 }: FreeSearchModuleProps): JSX.Element {
-  const [url, setUrl] = useState("");
+  const [url, setUrl] = useState(initialUrl ?? "");
+
+  useEffect(() => {
+    if (initialUrl && initialUrl.trim()) {
+      setUrl(initialUrl.trim());
+    }
+  }, [initialUrl]);
   const [mode, setMode] = useState<AcquireMode>("auto");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");

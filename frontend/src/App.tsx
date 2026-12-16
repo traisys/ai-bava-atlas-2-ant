@@ -5,6 +5,7 @@ import {
   getApiBaseUrl,
   type BackendHealthStatus,
 } from "./api/config";
+import BavaGuardModule from "./features/bavaguard/BavaGuardModule";
 import TasksLogsPanel from "./features/core/TasksLogsPanel";
 import FreeSearchModule from "./features/freeSearch/FreeSearchModule";
 import HuggingFaceModule from "./features/huggingface/HuggingFaceModule";
@@ -20,6 +21,7 @@ type ModuleId =
   | "jobs"
   | "sreality"
   | "portals"
+  | "bavaguard"
   | "science"
   | "huggingface"
   | "viewer"
@@ -67,6 +69,15 @@ const NAV_ITEMS: NavItem[] = [
     label: "Other Job Portals",
     description: "Standby directory for secondary Czech job boards.",
     group: "collectors",
+  },
+  {
+    id: "bavaguard",
+    label: "BavaGuard Intel",
+    description:
+      "Daily security & AI intelligence digest — CISA KEV, NIST NVD, GitHub Advisories, MITRE ATLAS, SigmaHQ, compact HF models, arXiv, and Microsoft Security.",
+    badge: "Live",
+    badgeTone: "live",
+    group: "upcoming",
   },
   {
     id: "science",
@@ -141,6 +152,7 @@ function AtlasLogo(): JSX.Element {
 function App(): JSX.Element {
   const [activeModule, setActiveModule] = useState<ModuleId>("freeSearch");
   const [viewerDocumentId, setViewerDocumentId] = useState<string | null>(null);
+  const [freeSearchUrl, setFreeSearchUrl] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [health, setHealth] = useState<BackendHealthStatus>({
@@ -177,6 +189,12 @@ function App(): JSX.Element {
   const handleOpenInViewer = (documentId: string) => {
     setViewerDocumentId(documentId);
     setActiveModule("viewer");
+    setSidebarOpen(false);
+  };
+
+  const handleOpenInFreeSearch = (url: string) => {
+    setFreeSearchUrl(url);
+    setActiveModule("freeSearch");
     setSidebarOpen(false);
   };
 
@@ -326,6 +344,7 @@ function App(): JSX.Element {
         <main className="workspace-content">
           {activeModule === "freeSearch" ? (
             <FreeSearchModule
+              initialUrl={freeSearchUrl}
               onOpenInViewer={handleOpenInViewer}
               onDocumentSaved={() => void refreshHealth()}
             />
@@ -333,6 +352,10 @@ function App(): JSX.Element {
           {activeModule === "jobs" ? <JobsCzModule /> : null}
           {activeModule === "sreality" ? <SrealitySearchTab /> : null}
           {activeModule === "portals" ? <OtherJobPortals /> : null}
+
+          {activeModule === "bavaguard" ? (
+            <BavaGuardModule onOpenInFreeSearch={handleOpenInFreeSearch} />
+          ) : null}
 
           {activeModule === "science" ? (
             <ScienceModule onDocumentsSaved={() => void refreshHealth()} />
