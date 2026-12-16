@@ -8,7 +8,7 @@
     "mcp:stdio": "tsx src/mcp/stdioServer.ts",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/ssrfGuard.test.ts tests/storage.test.ts tests/aiConnector.test.ts tests/extraction.test.ts tests/huggingface.test.ts tests/processing.test.ts tests/settings.test.ts tests/science.test.ts tests/mcpGuardrails.test.ts tests/bavaguard.test.ts",
+    "test": "tsx --test tests/ssrfGuard.test.ts tests/storage.test.ts tests/aiConnector.test.ts tests/extraction.test.ts tests/huggingface.test.ts tests/processing.test.ts tests/settings.test.ts tests/science.test.ts tests/mcpGuardrails.test.ts tests/bavaguard.test.ts tests/bundles.test.ts",
     "test:jobs": "tsx --test tests/jobsCz.test.ts"
   },
   "dependencies": {

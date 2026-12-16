@@ -1,3 +1,4 @@
+import { ResearchBundleService } from "../acquisition/ResearchBundleService";
 import { UniversalAcquisitionService } from "../acquisition/UniversalAcquisitionService";
 import { GuardrailsService } from "./guardrails";
 import { AiConnectorClient } from "../gateway/ai/AiConnectorClient";
@@ -19,6 +20,7 @@ export interface BavaCoreRuntime {
   aiConnector: AiConnectorClient;
   apiGateway: ApiGatewayClient;
   acquisition: UniversalAcquisitionService;
+  bundles: ResearchBundleService;
   huggingFace: HuggingFaceService;
   science: ScienceService;
   bavaGuard: BavaGuardFeedService;
@@ -39,6 +41,7 @@ export function getBavaCore(): BavaCoreRuntime {
       settings.getAiConnectorConfig(),
     );
     const acquisition = new UniversalAcquisitionService(database, fileStore);
+    const bundles = new ResearchBundleService(database, acquisition, aiConnector);
     const huggingFace = new HuggingFaceService(
       database,
       fileStore,
@@ -60,6 +63,7 @@ export function getBavaCore(): BavaCoreRuntime {
       aiConnector,
       apiGateway,
       acquisition,
+      bundles,
       huggingFace,
       science,
       bavaGuard,
